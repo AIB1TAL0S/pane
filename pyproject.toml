@@ -1,0 +1,3 @@
+# Root lint config: covers api/ and scripts/ with one rule set (defined in api/pyproject.toml).
+[tool.ruff]
+extend = "api/pyproject.toml"
