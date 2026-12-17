@@ -1,4 +1,5 @@
 """Per-request connections that run AS the caller, under the caller's RLS."""
+
 from __future__ import annotations
 
 from collections.abc import Generator

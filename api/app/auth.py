@@ -1,6 +1,8 @@
 """Verify Supabase bearer JWTs. The token is the only trusted identity input."""
+
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 
@@ -8,7 +10,6 @@ import httpx
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-import json
 
 from .config import get_settings
 
@@ -67,6 +68,6 @@ def get_current_user(
     return AuthUser(id=claims["sub"], email=claims.get("email"), claims=claims)
 
 
-def db_claims(user: AuthUser) -> Json:
+def db_claims(user: AuthUser) -> str:
     """The `request.jwt.claims` value: makes Postgres apply the caller's RLS."""
     return json.dumps({**user.claims, "role": "authenticated"})
