@@ -1,0 +1,23 @@
+# Supabase local stack config. See https://supabase.com/docs/guides/local-development/cli/config
+project_id = "pane"
+
+[api]
+port = 54321
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+port = 54323
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000"]
+jwt_expiry = 3600
+enable_signup = false
+
+[storage]
+port = 54324
+file_size_limit = "50MiB"
+
+[studio]
+port = 54323
