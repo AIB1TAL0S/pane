@@ -58,20 +58,30 @@ Both projects connect to the same repository and deploy on push to `main`. Creat
 
 ### Environment variables
 
-`pane-api` — every key in `.env.example`. Set `CORS_ORIGINS` to the web app's production URL and `CORS_ORIGIN_REGEX` to `https://.*\.vercel\.app` so preview deployments work.
+`pane-api` — every key in `.env.example`. Leave `CORS_ORIGINS` empty and set `CORS_ORIGIN_REGEX` to `https://.*\.vercel\.app`: every preview deployment gets a new host, which a fixed list cannot name.
 
 `pane-web` — the two `NEXT_PUBLIC_SUPABASE_*` keys from `web/.env.example`, plus:
 
 ```
-NEXT_PUBLIC_API_URL=https://pane-api.<team>.vercel.app
+NEXT_PUBLIC_API_URL=https://pane-api-three.vercel.app
 ```
 
-`NEXT_PUBLIC_*` values are inlined at build time. A preview deployment of the web app has no matching API preview to call, so point it at the API project's production URL.
+`NEXT_PUBLIC_*` values are inlined at build time, so the web app is rebuilt whenever this changes. A preview deployment of the web app has no matching API preview to call, so it uses the API's production URL too.
+
+### Deployment protection
+
+New projects enable Vercel Authentication, which makes every production URL answer with a login page instead of the app. On **both** projects set Settings → Deployment Protection → Vercel Authentication → Protection → `Preview` only. With the default `All except custom domains`, the browser gets a `200` whose body is Vercel's "Protected by Vercel Authentication" text, so a status check alone will not catch it.
+
+Only the project's domain alias is the public address:
+
+| Project | Public URL |
+| --- | --- |
+| `pane-web` | https://pane-web-gold.vercel.app |
+| `pane-api` | https://pane-api-three.vercel.app |
 
 ### After the first deploy
 
-1. In Supabase → Authentication → URL Configuration, add the web app's production URL as Site URL and to Redirect URLs.
-2. Production deployments are protected by Vercel Authentication by default; allow the public on the web project (Settings → Deployment Protection) or only you can open it.
+In Supabase → Authentication → URL Configuration, add the web app's public URL as Site URL and to Redirect URLs.
 
 ## Documents
 
