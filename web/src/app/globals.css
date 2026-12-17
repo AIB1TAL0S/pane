@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+/* Pane theme: glass + soft neumorphism (specs/simple-rag-project-spec.md).
+   Every shadcn component reads the semantic variables below; the spec's tokens are
+   mapped onto them so Card/Button/Input/Sheet/HoverCard pick the look up without edits. */
+
+:root {
+  /* Backdrop: low-saturation indigo → sky → pink */
+  --background: linear-gradient(135deg, #eef2ff 0%, #e0f2fe 50%, #fce7f3 100%);
+  --background-solid: #eef2ff; /* used where a gradient can't go (e.g. input caret, scrollbars) */
+  --foreground: #1c1f2e;
+
+  /* Glass fill + border */
+  --card: rgb(255 255 255 / 0.55);
+  --card-foreground: #1c1f2e;
+  --popover: rgb(255 255 255 / 0.78);
+  --popover-foreground: #1c1f2e;
+  --glass-border: rgb(255 255 255 / 0.7);
+
+  /* Accent + neutrals */
+  --primary: #6366f1;
+  --primary-foreground: #ffffff;
+  --secondary: rgb(99 102 241 / 0.12);
+  --secondary-foreground: #3f41c9;
+  --muted: rgb(99 102 241 / 0.09);
+  --muted-foreground: #565b73;
+  --accent: rgb(99 102 241 / 0.14);
+  --accent-foreground: #3f41c9;
+  --border: rgb(28 31 46 / 0.1);
+  --input: rgb(255 255 255 / 0.6);
+  --ring: #6366f1;
+
+  --destructive: #d9363e;
+  --destructive-foreground: #ffffff;
+  --success: #15803d;
+
+  /* Neumorphic dual shadows: dark bottom-right, light top-left */
+  --shadow-raised: 6px 6px 14px #c9d1e3, -6px -6px 14px #ffffff;
+  --shadow-pressed: inset 6px 6px 14px #c9d1e3, inset -6px -6px 14px #ffffff;
+  --shadow-float: 0 12px 32px rgb(28 31 46 / 0.12), 0 2px 8px rgb(28 31 46 / 0.06);
+
+  --radius: 1rem;
+}
+
+.dark {
+  --background: linear-gradient(135deg, #0b1020 0%, #1a1440 50%, #0f2a3a 100%);
+  --background-solid: #0b1020;
+  --foreground: #e8eaf4;
+
+  --card: rgb(255 255 255 / 0.08);
+  --card-foreground: #e8eaf4;
+  --popover: rgb(20 24 48 / 0.92);
+  --popover-foreground: #e8eaf4;
+  --glass-border: rgb(255 255 255 / 0.14);
+
+  --primary: #818cf8;
+  --primary-foreground: #0b1020;
+  --secondary: rgb(129 140 248 / 0.18);
+  --secondary-foreground: #c7d2fe;
+  --muted: rgb(255 255 255 / 0.08);
+  --muted-foreground: #a3aac4;
+  --accent: rgb(129 140 248 / 0.2);
+  --accent-foreground: #c7d2fe;
+  --border: rgb(255 255 255 / 0.1);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: #818cf8;
+
+  --destructive: #f87171;
+  --destructive-foreground: #0b1020;
+  --success: #4ade80;
+
+  --shadow-raised: 6px 6px 14px #05070f, -6px -6px 14px #1b2340;
+  --shadow-pressed: inset 6px 6px 14px #05070f, inset -6px -6px 14px #1b2340;
+  --shadow-float: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
+}
+
+@theme inline {
+  --color-background: var(--background-solid);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-pressed: var(--shadow-pressed);
+  --shadow-float: var(--shadow-float);
+}
+
+@custom-variant dark (&:is(.dark *));
+
+/* Backdrop: the gradient sits on a fixed layer so glass panels blur something consistent. */
+body {
+  color: var(--foreground);
+  font-family: var(--font-sans), Inter, system-ui, sans-serif;
+  background: var(--background-solid);
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--background);
+}
+
+/* Glass: translucent fill, blur, thin light border. Falls back to a solid surface
+   where backdrop-filter is unsupported (keep the text contrast the spec requires). */
+.glass {
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.dark .glass {
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--popover);
+  }
+}
+
+/* Neumorphic controls: raised by default, pressed state flips to an inset shadow. */
+.neu {
+  background: var(--background-solid);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-raised);
+  transition:
+    box-shadow 180ms ease,
+    transform 150ms ease;
+}
+
+.neu:hover {
+  box-shadow:
+    7px 7px 16px #c9d1e3,
+    -7px -7px 16px #ffffff;
+}
+
+.neu:active,
+.neu[data-pressed],
+.neu:has([aria-pressed="true"]) {
+  box-shadow: var(--shadow-pressed);
+  transform: translateY(1px);
+}
+
+.neu-inset {
+  background: var(--background-solid);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-pressed);
+}
+
+/* Focus ring is always visible: shadows alone do not satisfy the spec's a11y rule. */
+.neu:focus-visible,
+.glass:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Streaming caret: blinks while tokens arrive. */
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+.streaming-caret::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  border-radius: 2px;
+  animation: caret 1s steps(1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neu {
+    transition: none;
+    transform: none !important;
+  }
+  .streaming-caret::after {
+    animation: none;
+  }
+}

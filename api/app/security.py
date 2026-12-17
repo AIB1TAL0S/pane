@@ -24,9 +24,13 @@ def storage_download(path: str) -> bytes:
 
 
 def storage_delete(path: str) -> None:
-    """DELETE /object/{bucket}/{key}. No JSON content-type: storage rejects an empty JSON body."""
+    """DELETE /object/{bucket}/{key}. No JSON content-type: storage rejects an empty JSON body.
+
+    A missing object is not an error: a failed ingest already removed its file, and the
+    document row must still be deletable afterwards.
+    """
     s = get_settings()
-    httpx.request(
+    r = httpx.request(
         "DELETE",
         f"{s.supabase_url}/storage/v1/object/{path}",
         headers={
@@ -34,7 +38,12 @@ def storage_delete(path: str) -> None:
             "authorization": f"Bearer {s.supabase_service_role_key}",
         },
         timeout=20,
-    ).raise_for_status()
+    )
+    # Storage reports a missing object as 404, or as 400 with a NoSuchKey / 404 body.
+    body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    missing = r.status_code == 404 or str(body.get("statusCode")) == "404" or body.get("code") == "NoSuchKey"
+    if not missing:
+        r.raise_for_status()
 
 
 def storage_signed_url(path: str, seconds: int = 600) -> str:
@@ -51,6 +60,35 @@ def storage_signed_url(path: str, seconds: int = 600) -> str:
     )
     r.raise_for_status()
     return f"{s.supabase_url}/storage/v1{r.json()['signedURL']}"
+
+
+def emails_by_id(ids: list[UUID]) -> dict[UUID, str]:
+    """Email for each id. Only for labelling rows the caller is already allowed to see."""
+    if not ids:
+        return {}
+    want = {str(i) for i in ids}
+    found: dict[UUID, str] = {}
+    s = get_settings()
+    page = 1
+    while True:
+        r = httpx.get(
+            f"{s.supabase_url}/auth/v1/admin/users",
+            headers={
+                "apikey": s.supabase_service_role_key,
+                "authorization": f"Bearer {s.supabase_service_role_key}",
+            },
+            params={"page": page, "per_page": 1000},
+            timeout=20,
+        )
+        r.raise_for_status()
+        users = r.json().get("users", [])
+        for u in users:
+            if u["id"] in want:
+                found[UUID(u["id"])] = u.get("email") or ""
+        want -= {u["id"] for u in users}
+        if not want or len(users) < 1000:
+            return found
+        page += 1
 
 
 def user_id_by_email(email: str) -> UUID | None:

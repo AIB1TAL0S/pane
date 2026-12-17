@@ -22,11 +22,11 @@ Source: `specs/simple-rag-project-spec.md`, plus decisions from 2026-12-17.
 | API | FastAPI |
 | LLM + embeddings | Hosted (OpenAI, Anthropic, Voyage) |
 | Reranker | Jina Reranker, free tier |
-| Packaging | Docker Compose |
+| Hosting | Supabase Cloud project (Auth, Postgres, Storage). API and web deploy to Vercel as two projects; no Docker. |
 
 ## Auth and permissions
 
-- Supabase Auth, email + password. No public signup: users are created in the dashboard or by the seed script.
+- Supabase Auth, email + password. Public signup (`/signup`); demo users can also be created in the dashboard or by `scripts/e2e.py`.
 - Access is a row in `document_access(document_id, user_id, role)`. Owner: `role = 'owner'`. Sharing adds `role = 'viewer'`.
 - Enforcement lives in Postgres RLS. `documents`, `chunks`, `document_access`, `conversations`, `messages` are readable only with a matching access row (own rows for conversations/messages). Writes to chunks and access rows go through the API using the caller's identity.
 - Storage bucket `documents` is private. Uploads land at `<ownerId>/<docId>/<filename>`. Policy: owner-row read/write on the prefix. Files are opened via signed URLs.
@@ -47,8 +47,8 @@ Changing the embedding model means re-embedding every chunk.
 Ingest:
 
 1. Client uploads bytes to Storage under `<ownerId>/<docId>/<filename>`.
-2. Client calls `POST /api/documents` with the storage path and title. FastAPI inserts the `documents` row (`processing`) and the owner's `document_access` row, downloads the bytes, parses, chunks (~500 tokens, page number kept), embeds in batches, inserts `chunks`, flips to `ready`. Any failure flips to `failed` with the error string; failed docs stay listed and are skipped by search.
-3. There is no job queue: ingest runs inside the request. If the API dies mid-ingest, the row stays `processing` — re-upload is the remedy.
+2. Client calls `POST /api/documents` with the storage path and title. FastAPI inserts the `documents` row (`processing`) and the owner's `document_access` row, downloads the bytes, parses (`parse_upload`: PDF, TXT, Markdown; anything else is a user-visible `failed` row), chunks (~500 tokens, page number kept), embeds in batches, inserts `chunks`, flips to `ready`. Any failure flips to `failed` with the error string; failed docs stay listed and are skipped by search.
+3. There is no job queue: ingest runs inside the request. A failure marks the row `failed` with a user-safe message and deletes the uploaded file; the row can be deleted from the Documents page. If the API dies mid-ingest the row stays `processing` — re-upload is the remedy.
 
 Retrieve + answer:
 
@@ -67,11 +67,11 @@ Retrieve + answer:
 
 - Unit: chunker keeps page numbers and respects size; RRF ordering; citation parser.
 - Integration (script): two users, one private + one shared document — assert retrieval returns only permitted chunks.
-- Retrieval quality (script): 30-question JSONL set, prints hit@5 and MRR for vector-only vs hybrid + rerank.
+- End-to-end (`scripts/e2e.py`): three users, real one-page PDFs, every cross-user path probed over HTTP against a running API and a stub LLM.
+- RLS (`scripts/check_rls.py`): every policy exercised the way FastAPI connects, then again through PostgREST with real bearer tokens.
 
 ## Done when
 
 - Answers cite the correct document and page
 - A user cannot retrieve a document they have no access to
-- `docker compose up` starts the whole app
-- 30-question test set shows hybrid + rerank beating vector-only
+- `web` and `api` run locally against the hosted Supabase project; the browser smoke test passes

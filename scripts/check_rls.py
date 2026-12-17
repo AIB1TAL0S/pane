@@ -1,12 +1,11 @@
-"""Behavioural RLS regression check against a running local Supabase stack.
+"""Behavioural RLS regression check against the hosted Supabase project.
 
 Every rule the API relies on is exercised the way FastAPI connects (SET LOCAL ROLE
 authenticated + request.jwt.claims), then again through PostgREST with real bearer
 tokens, which is the surface a browser has.
 
-    supabase start && supabase db reset
-    eval "$(supabase status -o env | sed 's/^/export /')"
-    export SB_URL=http://127.0.0.1:54321 SB_ANON="$ANON_KEY" SB_SECRET="$SERVICE_ROLE_KEY"
+    set -a; . ./.env; . ./web/.env.local; set +a
+    export SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY"
     uv run --directory api python ../scripts/check_rls.py
 
 Exit status is non-zero on any failure. Leaves no rows behind.
@@ -20,8 +19,8 @@ import urllib.request
 
 import psycopg
 
-URL, ANON, SVC = os.environ["SB_URL"], os.environ["SB_ANON"], os.environ["SB_SECRET"]
-DB = os.environ["DB_URL"]
+URL, ANON = os.environ["SUPABASE_URL"], os.environ["SUPABASE_ANON_KEY"]
+SVC, DB = os.environ["SUPABASE_SERVICE_ROLE_KEY"], os.environ["SUPABASE_DB_URL"]
 PASSWORD = "pane-demo-pass-123"
 VEC = "[" + ",".join(["3", "1", "2"] + ["0"] * 1533) + "]"
 ok = True
@@ -46,13 +45,14 @@ def call(path, data, key):
         with urllib.request.urlopen(req) as r:
             return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b"null")
+        txt = e.read().decode()
+        return e.code, json.loads(txt) if txt[:1] in "[{" else txt[:200]
 
 
 def user(email: str):
     """Creates the user if missing and returns (access token, user id)."""
     status, body = call("/auth/v1/admin/users", {"email": email, "password": PASSWORD, "email_confirm": True}, SVC)
-    if status not in (200, 201) and body.get("error_code") != "email_exists":
+    if status not in (200, 201) and not (isinstance(body, dict) and body.get("error_code") == "email_exists"):
         sys.exit(f"create failed {status} {body}")
     status, body = call("/auth/v1/token?grant_type=password", {"email": email, "password": PASSWORD}, ANON)
     assert status == 200, (status, body)
@@ -103,13 +103,23 @@ def denied(uid, sql, params, label) -> None:
     check(label, "allowed", "denied")
 
 
-def main() -> int:
-    alice, alice_id = user("alice@example.com")
-    bob, bob_id = user("bob@example.com")
-    carol, carol_id = user("carol@example.com")
+def _cleanup():
+    """Deletes only this script's own rows (rls-* accounts). Never touches demo data."""
+    for sql in (
+        "delete from public.conversations where user_id in (select id from auth.users where email like %s)",
+        "delete from public.documents where owner_id in (select id from auth.users where email like %s)",
+    ):
+        admin(sql, ("rls-%",))
 
-    admin("delete from public.documents")
-    admin("delete from public.conversations")
+
+def main() -> int:
+    # Own namespace: this script deletes its users' documents, so they must never be the
+    # demo accounts.
+    alice, alice_id = user("rls-alice@example.com")
+    bob, bob_id = user("rls-bob@example.com")
+    carol, carol_id = user("rls-carol@example.com")
+
+    _cleanup()
 
     # --- Raw SQL path
     doc = admin(
@@ -168,7 +178,7 @@ def main() -> int:
     as_user(alice_id, "delete from public.document_access where document_id=%s and user_id=%s", (doc, bob_id))
     check("owner can unshare", as_user(bob_id, "select count(*) from public.documents", fetch=True)[0][0], 0)
     as_user(alice_id, "delete from public.documents where id=%s", (doc,))
-    check("owner can delete own doc", admin("select count(*) from public.documents")[0][0], 0)
+    check("owner can delete own doc", admin("select count(*) from public.documents where id=%s", (doc,))[0][0], 0)
 
     # --- HTTP path: real bearer tokens through PostgREST
     doc2 = admin(
@@ -199,7 +209,7 @@ def main() -> int:
     status, body = rest(bob, "document_access", "POST", {"document_id": str(doc2), "user_id": bob_id, "role": "viewer"})
     check("HTTP bob cannot self-grant", status, 403)
 
-    admin("delete from public.documents")
+    _cleanup()
     print("\nRESULT:", "ALL PASS" if ok else "FAILURES")
     return 0 if ok else 1
 

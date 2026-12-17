@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+from logging import getLogger
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from openai import OpenAI
+from openai import OpenAI, OpenAIError
 from psycopg.types.json import Json
 
 from .auth import AuthUser, get_current_user
@@ -19,6 +20,8 @@ from .schemas import ChatRequest, ConversationOut, MessageOut
 from .search import hybrid_search
 
 router = APIRouter(prefix="/api", tags=["chat"])
+
+log = getLogger(__name__)
 
 SYSTEM = """You answer questions using ONLY the numbered passages below, which come from documents the user can access.
 Cite the passage(s) you rely on inline as [1], [2], etc.
@@ -130,17 +133,23 @@ def chat(body: ChatRequest, user: AuthUser = Depends(get_current_user)):
     def stream():
         client = OpenAI(api_key=s.openai_api_key, base_url=s.openai_base_url)
         answer = ""
-        stream = client.chat.completions.create(
-            model=s.chat_model,
-            messages=build_messages(history, body.question, hits),
-            stream=True,
-            temperature=0.2,
-        )
-        for chunk in stream:
-            delta = chunk.choices[0].delta.content if chunk.choices else None
-            if delta:
-                answer += delta
-                yield _sse("token", delta)
+        try:
+            stream = client.chat.completions.create(
+                model=s.chat_model,
+                messages=build_messages(history, body.question, hits),
+                stream=True,
+                temperature=0.2,
+            )
+            for chunk in stream:
+                delta = chunk.choices[0].delta.content if chunk.choices else None
+                if delta:
+                    answer += delta
+                    yield _sse("token", delta)
+        except OpenAIError as e:
+            # The user message is already saved; nothing is persisted for the failed answer.
+            log.exception("chat model call failed for user %s", user.id)
+            yield _sse("error", {"detail": f"the model could not answer: {e.__class__.__name__}"})
+            return
         cited = parse_citations(answer)
         citations = [
             {

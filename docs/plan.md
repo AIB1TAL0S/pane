@@ -6,7 +6,7 @@
 
 **Architecture:** Next.js client talks to Supabase (Auth, Storage, Postgres+pgvector) and to FastAPI. FastAPI verifies the caller's JWT, opens a per-request connection as `authenticated` carrying the caller's claims, so the same RLS applies to its queries. Service-role is used only for Storage reads during ingest and for looking up share recipients.
 
-**Tech Stack:** Next.js 16 (App Router), React 19, Tailwind 4, shadcn/ui, `@supabase/ssr`, FastAPI, psycopg 3, pgvector, openai SDK (any OpenAI-compatible provider), Jina Reranker, Supabase CLI, Docker Compose.
+**Tech Stack:** Next.js 16 (App Router), React 19, Tailwind 4, shadcn/ui, `@supabase/ssr`, FastAPI, psycopg 3, pgvector, openai SDK (any OpenAI-compatible provider), Jina Reranker, Supabase (hosted).
 
 ## Global Constraints
 
@@ -17,138 +17,137 @@
 - Citations as `[n]`; each resolves to a chunk the caller can access.
 - Embedding dimension fixed at 1536 in the migration. Model change = re-embed all.
 - Storage prefix `<ownerId>/<docId>/<filename>`; files opened via signed URLs.
-- Ingest runs inside the request; failures leave the row `failed` with an error string.
-- Answers stream over SSE: token events, a `citations` event, then `done`.
+- Ingest runs inside the request. On failure the row stays `failed` with an error string the user may read (`DocumentError`); anything else is logged and shown as a generic message. The uploaded file is deleted.
+- Answers stream over SSE: token events, a `citations` event, then `done`. A failing model call emits an `error` event; the user message stays, no assistant message is saved.
 - Public repo `AIB1TAL0S/pane`, default branch `main`.
 
 ## File Structure
 
 ```
 pane/
-  README.md  .gitignore  .env.example  docker-compose.yml
-  docs/design.md
+  .gitignore  .env.example  pyproject.toml
+  docs/  design.md  plan.md
   api/
-    Dockerfile  requirements.txt
-    app/  main.py config.py auth.py db.py security.py schemas.py ingest.py search.py
-    tests/ conftest.py test_ingest.py test_search.py
-  scripts/ seed_users.py eval_retrieval.py
-  web/            Next.js app
+    pyproject.toml  uv.lock  requirements.txt
+    app/  main.py config.py auth.py db.py security.py schemas.py ingest.py search.py chat.py documents.py
+    tests/  test_chat.py test_ingest.py test_search.py test_security.py
+  scripts/  e2e.py  check_rls.py  stub_llm.py
   supabase/
     config.toml
     migrations/  0001_schema.sql  0002_storage.sql
+  web/
+    .env.example  package.json  next.config.ts  components.json  eslint.config.mjs
+    src/
+      app/  layout.tsx  globals.css  middleware.ts
+        (app)/  layout.tsx  page.tsx  documents/page.tsx  c/[id]/page.tsx
+        signin/page.tsx  signup/page.tsx
+      components/  pane/ (nav, conversation-list, answer, share-dialog, theme-toggle)  ui/ (shadcn)
+      lib/  api/  auth.ts  hooks.ts  supabase/
 ```
 
-## Task 1: Supabase schema, RLS, storage
-
-**Files:** `supabase/config.toml`, `supabase/migrations/0001_schema.sql`, `supabase/migrations/0002_storage.sql`
+## Task 1: Supabase schema, RLS, storage — done
 
 **Produces:** tables `documents`, `chunks`, `document_access`, `conversations`, `messages`; RLS policies; private bucket `documents` with prefix policies.
 
-**Verify:** `supabase start`, `supabase db reset`, then SQL probe: `rls_enabled = true` on all five tables and `vector` extension present.
+- [x] `0001_schema.sql`: enable `vector`, create the five tables, `document_access.role` as enum `owner | viewer`, `chunks.tsv` generated column (`to_tsvector('english', content)`), indexes (`chunks_embedding_idx` hnsw cosine, gist on tsv, btree on `chunks(document_id)`).
+- [x] Enable RLS on all five tables. Policies: `documents` select/update when `exists(document_access where user_id = auth.uid())`; delete when role = `owner`. `chunks` select via document access. `document_access` select own rows + owner's rows; insert only `user_id = auth.uid()` (sharing goes through the API, which inserts as the owner). `conversations`/`messages` isolated by `user_id = auth.uid()`.
+- [x] `0002_storage.sql`: bucket `documents` private. Storage policy = owner prefix only (`name` like `(select auth.uid())::text || '/' || '%'` for select/insert/delete). Viewers never touch Storage directly: the API mints a signed URL for anyone holding a `document_access` row.
+- [x] Pushed to the hosted project with `supabase db push` (the CLI is still used for migrations only).
 
-- [ ] `supabase init` (layout: `supabase/`), then write `0001_schema.sql`: enable `vector`, create the five tables, `document_access.role` as enum `owner | viewer`, `chunks.tsv` generated column (`to_tsvector('english', content)`), indexes (`chunks_embedding_idx` hnsw cosine, gist on tsv, btree on `chunks(document_id)`).
-- [ ] Enable RLS on all five tables. Policies: `documents` select/update when `exists(document_access where user_id = auth.uid())`; delete when role = `owner`. `chunks` select via document access. `document_access` select own rows + owner's rows; insert only `user_id = auth.uid()` (sharing goes through the API, which inserts as the owner). `conversations`/`messages` isolated by `user_id = auth.uid()`.
-- [ ] `0002_storage.sql`: bucket `documents` private. Storage policy = owner prefix only (`name` like `(select auth.uid())::text || '/' || '%'` for select/insert/delete). Viewers never touch Storage directly: the API mints a signed URL for anyone holding a `document_access` row.
-- [ ] Commit.
-
-## Task 2: FastAPI skeleton — settings, JWT auth, RLS-scoped DB connection
+## Task 2: FastAPI skeleton — settings, JWT auth, RLS-scoped DB connection — done
 
 **Files:** `api/requirements.txt`, `api/app/__init__.py`, `config.py`, `auth.py`, `db.py`, `main.py`
 
-**Produces:**
-- `Settings` (pydantic-settings): `supabase_url`, `supabase_db_url`, `supabase_service_role_key`, `openai_api_key`, `openai_base_url` (default `https://api.openai.com/v1`), `embedding_model` (`text-embedding-3-small`), `chat_model` (`gpt-4o-mini`), `embedding_dimensions` (1536), `jina_api_key: str | None`.
-- `get_current_user(token)` → `AuthUser(user_id: uuid.UUID, email: str | None)`; verifies JWT signature via JWKS at `${supabase_url}/auth/v1/.well-known/jwks.json`, checks `iss == supabase_url/auth/v1`, `aud == authenticated`, expiry.
-- `user_conn(user)` context manager: psycopg connection from `supabase_db_url`, runs `SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims', <claims json>, true)` inside a transaction.
+- [x] `Settings` (pydantic-settings): `supabase_url`, `supabase_db_url`, `supabase_service_role_key`, `openai_api_key`, `openai_base_url` (default `https://api.openai.com/v1`), `embedding_model` (`text-embedding-3-small`), `chat_model` (`gpt-4o-mini`), `embedding_dimensions` (1536), `jina_api_key: str | None`.
+- [x] `get_current_user(token)` → `AuthUser(user_id: uuid.UUID, email: str | None)`; verifies JWT signature via JWKS at `${supabase_url}/auth/v1/.well-known/jwks.json`, checks `iss == supabase_url`, `aud == authenticated`, expiry.
+- [x] `user_conn(user)` context manager: psycopg connection from `supabase_db_url`, runs `SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims', <claims json>, true)` inside a transaction. Pooler port 5432, not 6543: `SET LOCAL` needs a real session.
+- [x] FastAPI app, CORS from `CORS_ORIGINS`, health route.
 
-**Verify:** `pytest` — forged/expired token rejected; a real token from `supabase auth` yields a connection that sees only that user's rows.
+## Task 3: Ingest — parse, chunk, embed, store — done
 
-- [ ] Write `requirements.txt`: fastapi, uvicorn[standard], psycopg[binary], pgvector, openai, httpx, pydantic-settings, python-multipart, pypdf, sse-starlette, pyjwt, cryptography, pytest, pytest-mock.
-- [ ] Write `config.py` with the `Settings` above; `get_settings()` cached.
-- [ ] Write `auth.py`: fetch JWKS (cache 10 min), RS256 verify via `jwt` (PyJWT) + `cryptography`, `HTTPBearer` dependency.
-- [ ] Write `db.py`: `user_conn` as above.
-- [ ] Write `main.py`: FastAPI app, `/api/health` → `{status: ok}`; include routers (added in later tasks).
-- [ ] Commit.
+**Files:** `api/app/ingest.py`, `api/app/documents.py`
 
-## Task 3: Ingest — parse, chunk, embed, store
+- [x] `parse_upload(filename, data)` in `ingest.py`: `.pdf` via pypdf (page number kept), `.txt`/`.md` as one page. Anything else → `DocumentError("unsupported file type…")`, shown to the user as a `failed` row. `DocumentError` lives in `ingest.py`.
+- [x] `chunk_pages(pages)`: paragraphs packed to ~500 tokens (`TARGET_CHARS = 2000`, i.e. 4 chars/token), hard cap 4000, never across pages, long paragraphs split.
+- [x] `embed(texts)`: OpenAI-compatible `/embeddings`; raises `DocumentError` when the vector length ≠ `embedding_dimensions`.
+- [x] `POST /api/documents`: validates `storage_path` starts with `documents/{user.id}/`, inserts the row `processing`, downloads the file with the service role, chunks, embeds, inserts chunks, flips to `ready` with `chunk_count`/`page_count`. Any failure → row `failed` with a user-safe error string, file removed, `422`.
 
-**Files:** `api/app/ingest.py`, `api/app/schemas.py`, `tests/test_ingest.py`
+## Task 4: Search — hybrid, RRF, rerank — done
 
-**Produces:**
-- `parse_pdf(bytes) -> list[PageText(page: int, text: str)]`; `parse_markdown(text) -> list[PageText]` (one page, `page = 1`).
-- `chunk_pages(pages, target_tokens=500) -> list[Chunk(page: int, content: str)]` — split on paragraph boundaries; never crosses a page; `~4 chars/token` estimate; hard cap 2× target.
-- `embed(texts: list[str]) -> list[list[float]]` — OpenAI-compatible `/v1/embeddings`, batches of 96, `dimensions` param only if `settings.embedding_dimensions != native`.
-- `ingest_document(conn, storage_path: str, doc_id: UUID, owner: AuthUser) -> IngestResult(pages, chunks)`.
+**Files:** `api/app/search.py`
 
-**Verify:** `pytest tests/test_ingest.py` — chunker keeps page numbers, respects cap, handles empty page, single long paragraph.
+- [x] `hybrid_search(user, query, k)`: embed the query, vector match (cosine) + full-text match, fuse with RRF k=60.
+- [x] Optional Jina rerank of the top 20 → 5 when `JINA_API_KEY` is set; otherwise the fused top 5. Passthrough when unset.
+- [x] Runs under `user_conn`, so RLS restricts hits to documents the caller can access — no owner filter in the query.
 
-- [ ] Write failing tests for `chunk_pages` (4 cases) and a markdown parse. Run → fail (import error).
-- [ ] Write `ingest.py` (parse + chunk + embed) and `schemas.py` (`DocumentCreate`, `DocumentOut`, `ChunkOut`, `Citation`).
-- [ ] `POST /api/documents`: body `{storage_path, title}`; inserts `documents` (status `processing`) + owner `document_access`; downloads bytes via service-role Storage; calls `ingest_document`; updates status `ready`/`failed` + counts. Returns `DocumentOut`.
-- [ ] Run tests → pass. Commit.
+## Task 5: Chat — SSE answer with citations, persistence — done
 
-## Task 4: Search — hybrid, RRF, rerank
+**Files:** `api/app/chat.py`, `api/app/schemas.py`, `api/tests/test_chat.py`
 
-**Files:** `api/app/search.py`, `tests/test_search.py`
+- [x] `build_messages(history, question, hits)`: system prompt (answer only from the numbered passages, cite as `[n]`, say so when they don't contain the answer), history, passages, question.
+- [x] `parse_citations(answer)`: numbered `[n]` only, in order of first appearance, distinct; each `n` resolves to the hit with that number.
+- [x] `POST /api/chat`: saves the user message, streams SSE (`token` events, then `citations`, then `done` with the `conversation_id`), saves the assistant message with its citations. `conversation_id` omitted → new conversation titled after the question.
+- [x] A failing model call: `error` SSE event carrying only the exception class, logged server-side, no assistant row.
 
-**Produces:**
-- `rrf(list_of_ranked_id_lists, k=60) -> list[(chunk_id, score)]`.
-- `hybrid_search(conn, query_embedding, query_text, limit=50) -> list[Hit(chunk_id, document_id, page, content, score)]` — vector (`ORDER BY embedding <=> $1`) + keyword (`ts_rank_cd` on `websearch_to_tsquery('english', q)`) each `limit`, fused by RRF.
-- `rerank(query, hits, top_n=20, keep=5) -> list[Hit]` — POST `https://api.jina.ai/v1/rerank` `{model: jina-reranker-v2-base-multilingual, query, documents: [...], top_n: 5}`; no key → `hits[:5]`.
+## Task 6: Documents and sharing endpoints — done
 
-**Verify:** `pytest tests/test_search.py` — RRF ordering, keyword-only/vector-only agreement, rerank passthrough without key, mocked Jina response honoured.
+**Files:** `api/app/documents.py`, `api/app/security.py`, `api/tests/test_security.py`
 
-- [ ] Failing tests for `rrf` and `rerank` (mocked httpx). Run → fail.
-- [ ] Write `search.py`. Run tests → pass. Commit.
+- [x] `GET /api/documents`: documents the caller holds a `document_access` row for, with their role.
+- [x] `POST /api/documents/{id}/share {email}`: owner only; recipient must exist → `404` otherwise; inserts a `viewer` row as the owner.
+- [x] `DELETE /api/documents/{id}/share/{user_id}`: owner only.
+- [x] `GET /api/documents/{id}/url`: signed URL for anyone with access; the only way a viewer reaches the file.
+- [x] `GET /api/documents/{id}/chunks`: the document's chunks in order, for the source viewer; same access as the document.
+- [x] `DELETE /api/documents/{id}`: owner only; file first, then the row (a storage failure leaves the row).
+- [x] `storage_delete` treats an already-missing object as success — Storage answers `400` with a `NoSuchKey`/`404` body, not HTTP 404 — so a `failed` document (file already gone) can still be deleted.
 
-## Task 5: Chat — SSE answer with citations, persistence
+## Task 7: Next.js web client — done
 
-**Files:** `api/app/chat.py`, `tests/test_citations.py`
+**Files:** `web/`
 
-**Produces:**
-- `parse_citations(text) -> list[int]` — finds `[n]` markers in the answer.
-- `build_messages(history, chunks) -> list[dict]` — system: answer only from chunks, cite `[n]`; prior turns; user question.
-- `POST /api/chat` (SSE): body `{conversation_id?: UUID, question}`. Creates conversation if absent. Persists user message. Searches, reranks, streams tokens (`event: token`), final `event: citations` with `[{n, chunk_id, document_id, document_title, page, snippet}]`, `event: done`. Persists assistant message with citations.
+- [x] Supabase browser + server clients (`@supabase/ssr`), middleware refreshing the session, `signin` and `signup` pages, `Sign out`.
+- [x] App shell: sidebar (New chat, Documents, conversation list, sign out), theme toggle, glass top bar.
+- [x] Chat page: question box, streamed answer, citations rendered as links to the source viewer, follow-ups stay in the conversation.
+- [x] Documents page: upload (`.pdf`/`.txt`/`.md`) to Storage under the caller's prefix, then `POST /api/documents`; rows with status badge, Share (owner) and Delete (owner).
+- [x] Share dialog: add an email, list who has access, remove.
+- [x] Source viewer `/c/[doc]?chunk=<id>`: page number and the passage, highlighted.
 
-**Verify:** `pytest tests/test_citations.py` — citation extraction incl. ranges like `[1][3]`; build_messages ordering.
+## Task 8: Hosting and operations — done
 
-- [ ] Failing tests. Run → fail.
-- [ ] Write `chat.py`: endpoints `POST /api/conversations` (create), `GET /api/conversations`, `GET /api/conversations/{id}/messages`, `DELETE /api/conversations/{id}`, `POST /api/chat` (SSE).
-- [ ] Run tests → pass. Commit.
+**Produces:** a hosted Supabase project; `.env` + `web/.env.local`; no Compose, no Dockerfile.
 
-## Task 6: Documents and sharing endpoints
+- [x] Hosted Supabase project created, both migrations pushed, `docker-compose.yml` removed. `supabase/config.toml` stays: the CLI needs it to push migrations.
+- [x] `.env.example` lists every `Settings` field; `web/.env.example` lists `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+- [x] `SUPABASE_DB_URL` uses the pooler's session port 5432 (`SET LOCAL` needs a real session).
+- [x] Users are created in the Supabase dashboard or by `scripts/e2e.py`; there is no seed script.
+- [x] README: hosted setup, run commands, the two verification scripts. (Written with this plan.)
 
-**Files:** `api/app/documents.py`
+## Task 9: End-to-end verification — done
 
-**Produces:** `GET /api/documents` (ready + failed, with `role`), `DELETE /api/documents/{id}` (+ storage object), `POST /api/documents/{id}/share {email}` (resolves email → user id via service-role admin API, inserts viewer row), `DELETE /api/documents/{id}/share/{user_id}`, `GET /api/documents/{id}/url` (signed URL, only if access).
+- [x] `api/tests`: 24 tests — message building, citation parsing, chunk packing, RRF, rerank fallback, `storage_delete` contract, `parse_upload` type dispatch. `uv run --directory api pytest`.
+- [x] `scripts/check_rls.py`: 21 checks. Every policy exercised the way FastAPI connects (`SET LOCAL ROLE authenticated` + claims), then again through PostgREST with real bearer tokens. Needs the hosted env.
+- [x] `scripts/e2e.py`: 38 assertions (35 single `check()` calls plus one inside the 3-document ingest loop). Three users ingest real one-page PDFs; every cross-user path is probed over HTTP against a running API and the stub LLM: listing, retrieval, citations, history, sharing, signed URLs, chunks, deletes, bad tokens. Own `e2e-*` accounts, deletes its documents and conversations.
+- [x] Browser smoke on the real surface: sign in/out, upload (ready and failed), share dialog, viewer sees only the shared document with no owner controls, delete a `failed` row, ask a question, click a citation into the source viewer.
 
-**Verify:** manual curl with two seeded users; automated in Task 8.
+## Running it
 
-- [ ] Write `documents.py`; include router. Commit.
+```bash
+# env
+cp .env.example .env                        # Supabase URL/DB/service key + any OpenAI-compatible provider
+cp web/.env.example web/.env.local          # Supabase URL + anon key
 
-## Task 7: Next.js web client
+# API (port 8000)
+uv run --directory api uvicorn app.main:app
 
-**Files:** `web/` — Next.js 16, Tailwind 4, shadcn/ui, `@supabase/ssr`.
+# Web (port 3000)
+cd web && npm install && npm run dev
 
-**Produces:** routes `/sign-in`, `/` (chat layout: sidebar = conversations + documents), source viewer sheet. Streaming SSE client. Citation chips → hover card + click → sheet with passage + "Open file" (signed URL).
-
-- [ ] `npx create-next-app@latest web --ts --tailwind --app --src-dir --import-alias "@/*"`; `npx shadcn@latest init`; add `button input card sheet hover-card scroll-area sonner dialog avatar dropdown-menu skeleton`.
-- [ ] Supabase clients (`lib/supabase/client.ts`, `server.ts`), middleware session refresh.
-- [ ] `lib/api.ts`: fetch wrapper that injects the Supabase access token; SSE reader for `/api/chat`.
-- [ ] Auth pages; chat layout with SSE streaming; documents panel (upload → Storage → `POST /api/documents`, poll status, share, delete); citation chip + source sheet.
-- [ ] `npm run build` passes. Commit.
-
-## Task 8: Compose, seed, eval script, README
-
-**Files:** `docker-compose.yml`, `api/Dockerfile`, `scripts/seed_users.py`, `scripts/eval_retrieval.py`, `.env.example`, `README.md`
-
-- [ ] `api/Dockerfile` (python:3.12-slim, non-root, uvicorn). `docker-compose.yml`: `api` + `web` services from `.env`.
-- [ ] `scripts/seed_users.py`: creates two users (`alice@example.com`, `bob@example.com`, password `pane-demo`) via service-role admin API.
-- [ ] `scripts/eval_retrieval.py`: reads `eval/questions.jsonl` (`question`, `doc_id`, `page`), embeds each question, runs the vector-only path and the fused path as the document owner's connection, prints hit@5 and MRR for both.
-- [ ] `.env.example` lists every `Settings` field; README: local dev (supabase start), Compose, env, seed, run.
-- [ ] Commit; `git remote add origin`, `gh repo create AIB1TAL0S/pane --public --source=. --push`.
-
-## Task 9: End-to-end verification
-
-- [ ] Start stack. Seed users. As alice: upload private PDF + shared PDF. As bob: ask about the private doc → answer says it can't find it; citations never reference it (assert via API). As alice: same question → cites correct doc/page.
-- [ ] Run `scripts/eval_retrieval.py` on a 30-question set; hybrid+rerank hit@5 > vector-only.
-- [ ] Browser smoke: sign in, upload, ask, click citation → sheet opens to right page; second user cannot see the doc.
+# Verification — against the hosted project, with the stub LLM so no real key is needed
+set -a; . ./.env; . ./web/.env.local; set +a
+export SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+uv run python scripts/stub_llm.py &                             # port 9099
+OPENAI_BASE_URL=http://127.0.0.1:9099/v1 OPENAI_API_KEY=stub \
+    uv run --directory api uvicorn app.main:app --port 8001 &   # API on the stub
+PANE_API_URL=http://127.0.0.1:8001 uv run --with psycopg python scripts/e2e.py
+uv run --directory api python ../scripts/check_rls.py
+```

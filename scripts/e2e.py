@@ -1,16 +1,17 @@
-"""End-to-end isolation check against a running local stack.
+"""End-to-end isolation check against the hosted Supabase project and a running API.
 
-    supabase start && supabase db reset
-    uv run python scripts/seed_users.py
+    set -a; . ./.env; . ./web/.env.local; set +a
+    export SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY"
     uv run python scripts/stub_llm.py &                 # or a real provider in the root .env
     uv run --directory api uvicorn app.main:app         # API with OPENAI_BASE_URL at the stub
-    eval "$(supabase status -o env | sed 's/^/export /')"
-    SB_URL=http://127.0.0.1:54321 SB_ANON="$ANON_KEY" SB_SECRET="$SERVICE_ROLE_KEY" \\
-        uv run --with psycopg python scripts/e2e.py
+    uv run --with psycopg python scripts/e2e.py
 
 Three users ingest real one-page PDFs; every cross-user path is then probed over HTTP:
 listing, retrieval, citations, history, sharing, signed URLs, deletes, bad tokens.
 Exit status is non-zero on any failure.
+
+Documents are removed by the next run's clean slate; conversations have no delete route,
+so they are removed directly at the end of each run.
 """
 
 import json
@@ -20,9 +21,11 @@ import urllib.error
 import urllib.request
 import uuid
 
+import psycopg
+
 # Not API_URL: `supabase status -o env` exports that name for the Supabase gateway.
-SB, API = os.environ["SB_URL"], os.environ.get("PANE_API_URL", "http://127.0.0.1:8000")
-ANON, SVC = os.environ["SB_ANON"], os.environ["SB_SECRET"]
+SB, API = os.environ["SUPABASE_URL"], os.environ.get("PANE_API_URL", "http://127.0.0.1:8000")
+ANON, SVC = os.environ["SUPABASE_ANON_KEY"], os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 PASSWORD = "pane-demo-pass-123"
 ok = True
 
@@ -52,7 +55,25 @@ def http(method, url, token=None, key=None, body=None, raw=None, ctype="applicat
                 return r.status, None
             return r.status, json.loads(txt) if txt[0] in "[{" else txt
     except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()[:200]
+        txt = e.read().decode()
+        return e.code, json.loads(txt) if txt[:1] in "[{" else txt[:200]
+
+
+def user(email) -> tuple[str, str]:
+    """Creates the user if missing and returns (access token, user id)."""
+    status, body = http(
+        "POST",
+        SB + "/auth/v1/admin/users",
+        key=SVC,
+        token=SVC,
+        body={"email": email, "password": PASSWORD, "email_confirm": True},
+    )
+    if status not in (200, 201) and not (isinstance(body, dict) and body.get("error_code") == "email_exists"):
+        sys.exit(f"create failed {status} {body}")
+    tok = login(email)
+    status, body = http("GET", SB + "/auth/v1/user", tok, key=ANON)
+    assert status == 200, (status, body)
+    return tok, body["id"]
 
 
 def login(email) -> str:
@@ -109,12 +130,16 @@ def upload(token, uid, name, data) -> str:
     return path
 
 
-def main() -> int:
-    alice, bob = login("alice@example.com"), login("bob@example.com")
-    alice_id = http("GET", SB + "/auth/v1/user", alice, key=ANON)[1]["id"]
-    bob_id = http("GET", SB + "/auth/v1/user", bob, key=ANON)[1]["id"]
+# Own namespace: this script deletes its users' documents, so they must never be the
+# accounts a person signs in with.
+ALICE, BOB, CAROL = ("e2e-" + n + "@example.com" for n in ("alice", "bob", "carol"))
 
-    # Clean slate for alice and bob (carol is created below, on every run).
+
+def main() -> int:
+    alice, alice_id = user(ALICE)
+    bob, bob_id = user(BOB)
+
+    # Clean slate for alice and bob (carol owns nothing until the attack surface tests).
     for tok in (alice, bob):
         _, docs = http("GET", API + "/api/documents", tok)
         for doc in docs if isinstance(docs, list) else []:
@@ -149,6 +174,10 @@ def main() -> int:
             tok,
             body={"storage_path": path, "title": title, "filename": "x.pdf"},
         )
+        if status != 201:
+            # Keep going only on a clean ingest: every later check needs these documents.
+            print(f"FAIL ingest {title} -> {status}: {doc}")
+            return 1
         got = (status, doc.get("status"), doc.get("page_count"), doc.get("chunk_count"))
         check(f"ingest {title} -> 201 ready", got, (201, "ready", 1, 1))
 
@@ -194,11 +223,11 @@ def main() -> int:
     # Sharing: alice shares the holiday document with bob.
     _, docs = http("GET", API + "/api/documents", alice)
     holiday = next(d for d in docs if d["title"] == "Holiday party")
-    status, _ = http("POST", API + f"/api/documents/{holiday['id']}/share", bob, body={"email": "alice@example.com"})
+    status, _ = http("POST", API + f"/api/documents/{holiday['id']}/share", bob, body={"email": ALICE})
     check("non-owner cannot share", status, 403)
     status, _ = http("POST", API + f"/api/documents/{holiday['id']}/share", alice, body={"email": "nobody@example.com"})
     check("share to unknown email -> 404", status, 404)
-    status, _ = http("POST", API + f"/api/documents/{holiday['id']}/share", alice, body={"email": "bob@example.com"})
+    status, _ = http("POST", API + f"/api/documents/{holiday['id']}/share", alice, body={"email": BOB})
     check("owner shares with bob -> 204", status, 204)
     _, docs = http("GET", API + "/api/documents", bob)
     check(
@@ -210,22 +239,24 @@ def main() -> int:
     check("bob cites shared doc", [c["document_title"] for c in cites], ["Holiday party"])
     check("bob answer has the date", "December 20" in answer, True)
 
+    # Source viewer: chunks follow the same access as the document itself.
+    status, chunks = http("GET", API + f"/api/documents/{holiday['id']}/chunks", bob)
+    prefix = "The company holiday party"
+    first = chunks[0]["content"][: len(prefix)] if chunks else ""
+    check("viewer reads chunks", (status, len(chunks) > 0, first), (200, True, prefix))
+
     # Signed URL: a viewer may fetch it, a stranger may not.
     status, doc = http("GET", API + f"/api/documents/{holiday['id']}/url", bob)
     url = doc.get("url", "")
     check("viewer gets signed url", (status, "signedURL" in url or "sign" in url), (200, True))
 
-    http(
-        "POST",
-        f"{SB}/auth/v1/admin/users",
-        key=SVC,
-        body={"email": "carol@example.com", "password": PASSWORD, "email_confirm": True},
-    )
-    carol = login("carol@example.com")
+    carol, _ = user(CAROL)
     _, docs = http("GET", API + "/api/documents", carol)
     check("carol lists 0 docs", docs, [])
     status, _ = http("GET", API + f"/api/documents/{holiday['id']}/url", carol)
     check("stranger denied signed url", status, 404)
+    status, chunks = http("GET", API + f"/api/documents/{holiday['id']}/chunks", carol)
+    check("stranger gets no chunks", (status, chunks), (200, []))
     _, _, cites, _ = chat(carol, "When is the company holiday party?")
     check("stranger: no citations", cites, [])
 
@@ -240,6 +271,8 @@ def main() -> int:
     check("owner unshares -> 204", status, 204)
     _, docs = http("GET", API + "/api/documents", bob)
     check("bob back to 1 doc after unshare", [d["title"] for d in docs], ["Bob notes"])
+    status, chunks = http("GET", API + f"/api/documents/{holiday['id']}/chunks", bob)
+    check("unshared viewer gets no chunks", (status, chunks), (200, []))
 
     # Unauthenticated and malformed credentials.
     status, _ = http("GET", API + "/api/documents")
@@ -258,6 +291,14 @@ def main() -> int:
     check("alice has 1 doc after delete", [d["title"] for d in docs], ["Holiday party"])
 
     print("\nRESULT:", "ALL PASS" if ok else "FAILURES")
+    # Conversations have no delete route; clear the ones this run created.
+    with psycopg.connect(os.environ["SUPABASE_DB_URL"], autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute(
+            """delete from public.conversations where user_id in
+               (select id from auth.users where email = any(%s))""",
+            ([ALICE, BOB, CAROL],),
+        )
+        print(f"cleaned {cur.rowcount} conversations")
     return 0 if ok else 1
 
 

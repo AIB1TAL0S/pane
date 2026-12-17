@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     jina_rerank_model: str = "jina-reranker-v2-base-multilingual"
 
     cors_origins: str = "http://localhost:3000"
+    # Optional. Matches origins the fixed list can't: every Vercel deployment gets a
+    # new host, so previews need a pattern (e.g. r"https://.*\.vercel\.app").
+    cors_origin_regex: str | None = None
 
 
 @lru_cache
