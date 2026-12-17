@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import httpx
 
 from .config import get_settings
@@ -22,14 +24,15 @@ def storage_download(path: str) -> bytes:
 
 
 def storage_delete(path: str) -> None:
+    """DELETE /object/{bucket}/{key}. No JSON content-type: storage rejects an empty JSON body."""
     s = get_settings()
-    httpx.post(
-        f"{s.supabase_url}/storage/v1/object/delete",
+    httpx.request(
+        "DELETE",
+        f"{s.supabase_url}/storage/v1/object/{path}",
         headers={
             "apikey": s.supabase_service_role_key,
             "authorization": f"Bearer {s.supabase_service_role_key}",
         },
-        json={"prefix": "", "names": [path.removeprefix("documents/")]},
         timeout=20,
     ).raise_for_status()
 
@@ -50,7 +53,7 @@ def storage_signed_url(path: str, seconds: int = 600) -> str:
     return f"{s.supabase_url}/storage/v1{r.json()['signedURL']}"
 
 
-def user_id_by_email(email: str) -> str | None:
+def user_id_by_email(email: str) -> UUID | None:
     s = get_settings()
     r = httpx.get(
         f"{s.supabase_url}/auth/v1/admin/users",
@@ -64,5 +67,5 @@ def user_id_by_email(email: str) -> str | None:
     r.raise_for_status()
     for u in r.json().get("users", []):
         if (u.get("email") or "").lower() == email.lower():
-            return u["id"]
+            return UUID(u["id"])
     return None

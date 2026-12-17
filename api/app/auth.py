@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
+from uuid import UUID
 
 import httpx
 import jwt
@@ -34,7 +35,7 @@ def _jwks(issuer: str) -> dict:
 
 @dataclass(frozen=True)
 class AuthUser:
-    id: str
+    id: UUID  # typed: psycopg must send uuid parameters as uuid, or RLS uuid = text comparisons fail
     email: str | None
     claims: dict
 
@@ -65,7 +66,7 @@ def get_current_user(
         )
     except (jwt.PyJWTError, httpx.HTTPError, KeyError) as e:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Invalid token: {e}") from e
-    return AuthUser(id=claims["sub"], email=claims.get("email"), claims=claims)
+    return AuthUser(id=UUID(claims["sub"]), email=claims.get("email"), claims=claims)
 
 
 def db_claims(user: AuthUser) -> str:

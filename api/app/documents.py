@@ -54,14 +54,18 @@ def create_document(body: DocumentCreate, user: AuthUser = Depends(get_current_u
         raise HTTPException(403, "storage_path must be under your own prefix")
     doc_id = uuid4()
     with user_conn(user) as conn, conn.cursor() as cur:
+        # No RETURNING here: with RLS, RETURNING makes Postgres read the new row back
+        # under the SELECT policy (has_access), which the owner cannot pass until the
+        # access row below exists. Read the row only after that row is in.
         cur.execute(
             """insert into public.documents (id, owner_id, title, filename, storage_path, status)
-               values (%s, %s, %s, %s, %s, 'processing') returning created_at""",
+               values (%s, %s, %s, %s, %s, 'processing')""",
             (doc_id, user.id, body.title, body.filename, body.storage_path),
         )
-        created_at = cur.fetchone()[0]
         # Owner's access row first: every later policy needs has_access/owns_document.
         cur.execute("insert into public.document_access values (%s, %s, 'owner')", (doc_id, user.id))
+        cur.execute("select created_at from public.documents where id = %s", (doc_id,))
+        created_at = cur.fetchone()[0]
         conn.commit()
     try:
         data = storage_download(body.storage_path)
@@ -104,23 +108,26 @@ def create_document(body: DocumentCreate, user: AuthUser = Depends(get_current_u
         chunk_count=len(chunks),
         created_at=created_at.isoformat(),
         role="owner",
-        owner_id=UUID(user.id),
+        owner_id=user.id,
     )
 
 
 @router.delete("/{doc_id}", status_code=204)
 def delete_document(doc_id: UUID, user: AuthUser = Depends(get_current_user)) -> None:
     with user_conn(user) as conn, conn.cursor() as cur:
+        # RLS leaves nothing visible to a non-owner → 404, and owner_id guards the role.
         cur.execute(
-            "select storage_path from public.documents where id=%s and owner_id=%s for update",
+            "select storage_path from public.documents where id = %s and owner_id = %s",
             (doc_id, user.id),
         )
         row = cur.fetchone()
         if row is None:
             raise HTTPException(404, "document not found or not yours")
-        cur.execute("delete from public.documents where id=%s", (doc_id,))
-        conn.commit()
+    # Remove the file first: if storage fails, the DB is untouched (no orphan-less row).
     storage_delete(row[0])
+    with user_conn(user) as conn, conn.cursor() as cur:
+        cur.execute("delete from public.documents where id = %s and owner_id = %s", (doc_id, user.id))
+        conn.commit()
 
 
 @router.post("/{doc_id}/share", status_code=204)
