@@ -10,10 +10,10 @@ major_version = 17
 
 [auth]
 port = 54323
-site_url = "http://localhost:3000"
-additional_redirect_urls = ["http://localhost:3000"]
+site_url = "https://pane-web-gold.vercel.app"
+additional_redirect_urls = ["https://pane-web-gold.vercel.app", "http://localhost:3000"]
 jwt_expiry = 3600
-enable_signup = false
+enable_signup = true
 
 [storage]
 port = 54324

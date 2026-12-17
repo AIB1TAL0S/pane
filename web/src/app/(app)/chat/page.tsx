@@ -134,7 +134,7 @@ function Chat() {
     async (id: string) => {
       await api!.deleteConversation(id);
       setConversations((cs) => cs.filter((c) => c.id !== id));
-      if (id === activeId) router.replace("/");
+      if (id === activeId) router.replace("/chat");
     },
     [api, activeId, router],
   );
@@ -158,7 +158,7 @@ function Chat() {
             <PanelLeftClose />
           </Button>
         </div>
-        <Button variant="outline" onClick={() => router.push("/")} className="justify-start">
+        <Button variant="outline" onClick={() => router.push("/chat")} className="justify-start">
           <Plus data-icon="inline-start" />
           New chat
         </Button>

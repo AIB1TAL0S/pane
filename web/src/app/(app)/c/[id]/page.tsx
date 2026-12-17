@@ -99,13 +99,13 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
       <div className="backdrop" />
       <header className="flex items-center gap-2">
         <Button asChild variant="ghost" size="sm">
-          <Link href="/">
+          <Link href="/chat">
             <ArrowLeft data-icon="inline-start" />
             Chat
           </Link>
         </Button>
         <div className="glass ml-auto flex items-center gap-2 rounded-2xl px-4 py-3">
-          <NavTab href="/">Chat</NavTab>
+          <NavTab href="/chat">Chat</NavTab>
           <NavTab href="/documents">Documents</NavTab>
           <ThemeToggle />
           <SignOut />

@@ -27,7 +27,7 @@ export default function SignInPage() {
       setPending(false);
       return;
     }
-    router.replace("/");
+    router.replace("/chat");
     router.refresh();
   }
 

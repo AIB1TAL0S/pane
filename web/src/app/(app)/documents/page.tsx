@@ -31,7 +31,7 @@ export default function DocumentsPage() {
       <div className="backdrop" />
       <header className="glass flex items-center gap-2 rounded-2xl px-4 py-3">
         <h1 className="mr-auto text-base font-semibold tracking-tight">Pane</h1>
-        <NavTab href="/">Chat</NavTab>
+        <NavTab href="/chat">Chat</NavTab>
         <NavTab href="/documents">Documents</NavTab>
         <ThemeToggle />
         <SignOut />

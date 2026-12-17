@@ -1,7 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 
-/** Refreshes the session and gates the app behind sign-in. */
+/**
+ * Refreshes the session and gates the app behind sign-in.
+ * The landing page at `/` is public: signed-out visitors see it, signed-in users go to the chat.
+ */
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
 
@@ -28,18 +31,19 @@ export async function middleware(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
   const isAuthRoute = pathname === "/signin" || pathname === "/signup";
+  const isLanding = pathname === "/";
 
-  if (!user && !isAuthRoute) {
+  if (user && (isAuthRoute || isLanding)) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/chat";
+    return NextResponse.redirect(url);
+  }
+
+  if (!user && !isAuthRoute && !isLanding) {
     const url = request.nextUrl.clone();
     url.pathname = "/signin";
     return NextResponse.redirect(url);
   }
-  if (user && isAuthRoute) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/";
-    return NextResponse.redirect(url);
-  }
-
   return response;
 }
 

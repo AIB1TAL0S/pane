@@ -28,7 +28,7 @@ export function SignOut() {
 /** Active link for the two top-level destinations. */
 export function NavTab({ href, children }: { href: string; children: React.ReactNode }) {
   const pathname = usePathname();
-  const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+  const active = pathname === href || pathname.startsWith(`${href}/`);
   return (
     <Link
       href={href}
