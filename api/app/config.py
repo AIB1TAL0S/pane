@@ -3,7 +3,7 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# api/app/config.py → repo root. Works from any cwd and inside Docker (env vars win anyway).
+# api/app/config.py → repo root. Works from any cwd (env vars win over the file).
 ROOT = Path(__file__).resolve().parents[2]
 
 

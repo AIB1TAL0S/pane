@@ -97,8 +97,11 @@ export SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY"
 
 uv run --directory api pytest                                   # 24 unit tests
 uv run --directory api python ../scripts/check_rls.py           # 21 RLS checks, every policy both ways
+uv run --directory api python ../scripts/check_llm.py           # provider: 1 embedding + 1 chat call, names a rejected key
 PANE_API_URL=http://127.0.0.1:8000 uv run --directory api python ../scripts/e2e.py   # 38 end-to-end checks
 ```
+
+`/api/health` only proves the process is up. A rejected key surfaces as a bare 500 on the first chat or upload, so run `check_llm.py` after changing any provider setting. It reads the same settings as the API (`OPENAI_API_KEY` etc.) and never prints the key.
 
 `e2e.py` needs a running API. It ingests real one-page PDFs, asks questions and asserts on citations, history, sharing, signed URLs, chunks and every cross-user denial. To run it without an LLM provider, start the stub and point the API at it:
 
