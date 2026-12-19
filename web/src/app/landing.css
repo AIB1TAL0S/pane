@@ -1,0 +1,107 @@
+/* Hallmark stamp: theme: custom · hero: settled · posture: restrained · job: sell a small RAG app on checked answers */
+
+.landing-container {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 72rem;
+  padding-inline: 1.5rem;
+}
+
+.landing-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in oklab, var(--background-solid) 80%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.landing-wordmark {
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+}
+.landing-wordmark:hover {
+  color: var(--primary);
+}
+
+.landing-display {
+  font-size: clamp(2.25rem, 4.2vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+.landing-display--sub {
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
+  letter-spacing: -0.02em;
+}
+
+.landing-lede {
+  font-size: 1.125rem;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+
+.landing-step__num {
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-foreground);
+}
+
+.landing-access__row {
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--border);
+}
+.landing-access__row:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.landing-access__row dt {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.landing-access__row dd {
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.landing-policy__label {
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.landing-code {
+  margin-top: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  color: var(--foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.landing-link {
+  color: var(--foreground);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 4px;
+  transition: color 160ms ease-out;
+}
+.landing-link:hover {
+  color: var(--primary);
+}
+
+.landing-wordmark:focus-visible,
+.landing-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-link {
+    transition: none;
+  }
+}

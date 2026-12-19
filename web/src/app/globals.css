@@ -108,13 +108,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Backdrop: the gradient sits on a fixed layer so glass panels blur something consistent. */
+/* `--font-sans` is only emitted inline by `@theme inline`, so read the family the layout defines. */
 body {
   color: var(--foreground);
-  font-family: var(--font-sans), Inter, system-ui, sans-serif;
+  font-family: var(--font-geist-sans), Inter, system-ui, sans-serif;
   background: var(--background-solid);
 }
 
+/* Backdrop: the gradient sits on a fixed layer so glass panels blur something consistent. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -143,6 +144,31 @@ body {
   }
 }
 
+/* Citation chips: small glass pills marking a cited passage (spec, "Citation chips").
+   Inline in an answer, so they size to the text around them. */
+.citation-chip {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  vertical-align: baseline;
+  text-decoration: none;
+  transition: background-color 160ms ease-out;
+}
+
+.citation-chip:hover {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.citation-chip:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 /* Neumorphic controls: raised by default, pressed state flips to an inset shadow. */
 .neu {
   background: var(--background-solid);
@@ -183,6 +209,12 @@ body {
 @keyframes caret {
   50% {
     opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .citation-chip {
+    transition: none;
   }
 }
 

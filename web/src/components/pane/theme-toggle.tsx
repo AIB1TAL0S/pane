@@ -12,11 +12,13 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label={resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
     >
+      {/* Label and icon follow the `.dark` class so server and client markup match. */}
       <Sun className="size-4 dark:hidden" />
       <Moon className="hidden size-4 dark:block" />
+      <span className="sr-only dark:hidden">Switch to dark mode</span>
+      <span className="sr-only hidden dark:inline">Switch to light mode</span>
     </Button>
   );
 }

@@ -22,7 +22,7 @@ export function ConversationList({
       {conversations.map((c) => (
         <div key={c.id} className="group flex items-center gap-1 rounded-full">
           <Link
-            href={`/?c=${c.id}`}
+            href={`/chat?c=${c.id}`}
             aria-current={c.id === activeId ? "page" : undefined}
             className="min-w-0 flex-1 truncate rounded-full px-4 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-secondary-foreground"
           >

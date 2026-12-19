@@ -112,7 +112,7 @@ function Chat() {
               { id: crypto.randomUUID(), role: "assistant", content: text, citations: value.citations, created_at: new Date().toISOString() },
             ],
           }));
-          if (value.conversationId !== activeId) router.replace(`/?c=${value.conversationId}`, { scroll: false });
+          if (value.conversationId !== activeId) router.replace(`/chat?c=${value.conversationId}`, { scroll: false });
           void loadConversations();
           break;
         }
