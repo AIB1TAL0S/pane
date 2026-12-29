@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="620" viewBox="0 0 1600 620" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif">
+  <rect width="1600" height="620" fill="#ffffff"/>
+  <text x="40" y="44" font-size="24" font-weight="700" fill="#0f172a">Who sees what &#8212; every policy, both ways</text>
+  <text x="40" y="70" font-size="14" fill="#475569">Rows are tables (plus the Storage bucket); columns are the three roles a caller can hold. Each cell is backed by a named check in scripts/check_rls.py.</text>
+
+  <!-- header -->
+  <g font-size="13" font-weight="700" fill="#0f172a">
+    <rect x="40" y="96" width="340" height="44" fill="#f1f5f9"/>
+    <text x="56" y="124">Table &#183; operation</text>
+    <rect x="380" y="96" width="390" height="44" fill="#dcfce7"/>
+    <text x="396" y="124">Owner &#8212; holds document_access role='owner'</text>
+    <rect x="770" y="96" width="390" height="44" fill="#dbeafe"/>
+    <text x="786" y="124">Viewer &#8212; holds document_access role='viewer'</text>
+    <rect x="1160" y="96" width="400" height="44" fill="#fee2e2"/>
+    <text x="1176" y="124">Stranger &#8212; no access row</text>
+  </g>
+
+  <!-- rows -->
+  <!-- documents -->
+  <g font-size="13" fill="#0f172a">
+    <rect x="40" y="140" width="340" height="64" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="56" y="166" font-weight="600">documents</text>
+    <text x="56" y="188" font-size="12" fill="#475569">SELECT &#183; UPDATE &#183; DELETE &#183; INSERT</text>
+    <rect x="380" y="140" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="396" y="166">SELECT own rows &#183; UPDATE status/counts &#183; DELETE</text>
+    <text x="396" y="188" font-size="12" fill="#166534">INSERT with owner_id = auth.uid() only</text>
+    <rect x="770" y="140" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="786" y="166">SELECT shared rows only</text>
+    <text x="786" y="188" font-size="12" fill="#b45309">UPDATE &#183; DELETE match zero rows (no error)</text>
+    <rect x="1160" y="140" width="400" height="64" fill="#fef2f2" stroke="#e2e8f0"/>
+    <text x="1176" y="166">SELECT returns 0 rows</text>
+    <text x="1176" y="188" font-size="12" fill="#b91c1c">INSERT owned by someone else &#8594; InsufficientPrivilege</text>
+  </g>
+
+  <!-- chunks -->
+  <g font-size="13" fill="#0f172a">
+    <rect x="40" y="204" width="340" height="64" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="56" y="230" font-weight="600">chunks</text>
+    <text x="56" y="252" font-size="12" fill="#475569">SELECT &#183; INSERT</text>
+    <rect x="380" y="204" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="396" y="230">SELECT &#183; INSERT into own document</text>
+    <text x="396" y="252" font-size="12" fill="#166534">vector arm + keyword arm read through this</text>
+    <rect x="770" y="204" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="786" y="230">SELECT shared document's chunks</text>
+    <text x="786" y="252" font-size="12" fill="#b45309">INSERT &#8594; InsufficientPrivilege</text>
+    <rect x="1160" y="204" width="400" height="64" fill="#fef2f2" stroke="#e2e8f0"/>
+    <text x="1176" y="230">SELECT returns 0 rows</text>
+    <text x="1176" y="252" font-size="12" fill="#b91c1c">never reaches ranking or the LLM context</text>
+  </g>
+
+  <!-- document_access -->
+  <g font-size="13" fill="#0f172a">
+    <rect x="40" y="268" width="340" height="64" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="56" y="294" font-weight="600">document_access</text>
+    <text x="56" y="316" font-size="12" fill="#475569">SELECT &#183; INSERT &#183; DELETE</text>
+    <rect x="380" y="268" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="396" y="294">SELECT &#183; INSERT viewer rows &#183; DELETE viewer rows</text>
+    <text x="396" y="316" font-size="12" fill="#166534">shares are added and removed here, as the owner</text>
+    <rect x="770" y="268" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="786" y="294">SELECT (sees own access row)</text>
+    <text x="786" y="316" font-size="12" fill="#b45309">DELETE owner's row &#8594; matches 0 rows</text>
+    <rect x="1160" y="268" width="400" height="64" fill="#fef2f2" stroke="#e2e8f0"/>
+    <text x="1176" y="294">INSERT self as viewer &#8594; InsufficientPrivilege</text>
+    <text x="1176" y="316" font-size="12" fill="#b91c1c">INSERT self as owner &#8594; InsufficientPrivilege</text>
+  </g>
+
+  <!-- conversations -->
+  <g font-size="13" fill="#0f172a">
+    <rect x="40" y="332" width="340" height="64" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="56" y="358" font-weight="600">conversations</text>
+    <text x="56" y="380" font-size="12" fill="#475569">SELECT &#183; INSERT &#183; UPDATE &#183; DELETE</text>
+    <rect x="380" y="332" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="396" y="358">all operations where user_id = auth.uid()</text>
+    <text x="396" y="380" font-size="12" fill="#166534">conversations_all policy (FOR ALL)</text>
+    <rect x="770" y="332" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="786" y="358">own conversations only &#8212; sharing grants nothing here</text>
+    <text x="786" y="380" font-size="12" fill="#166534">GET /conversations/{cid}/messages &#8594; 404 for others</text>
+    <rect x="1160" y="332" width="400" height="64" fill="#fef2f2" stroke="#e2e8f0"/>
+    <text x="1176" y="358">same: own rows only</text>
+    <text x="1176" y="380" font-size="12" fill="#b91c1c">another user's conversation id &#8594; 404</text>
+  </g>
+
+  <!-- messages -->
+  <g font-size="13" fill="#0f172a">
+    <rect x="40" y="396" width="340" height="64" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="56" y="422" font-weight="600">messages</text>
+    <text x="56" y="444" font-size="12" fill="#475569">SELECT &#183; INSERT &#183; DELETE</text>
+    <rect x="380" y="396" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="396" y="422">SELECT &#183; INSERT into own conversation</text>
+    <text x="396" y="444" font-size="12" fill="#166534">DELETE via cascade from conversations</text>
+    <rect x="770" y="396" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="786" y="422">own conversation's messages only</text>
+    <text x="786" y="444" font-size="12" fill="#166534">citations resolve to chunks the caller can read</text>
+    <rect x="1160" y="400" width="400" height="64" fill="#fef2f2" stroke="#e2e8f0"/>
+    <text x="1176" y="426">same: own rows only</text>
+    <text x="1176" y="448" font-size="12" fill="#b91c1c">INSERT into another's conversation &#8594; denied</text>
+  </g>
+
+  <!-- storage -->
+  <g font-size="13" fill="#0f172a">
+    <rect x="40" y="460" width="340" height="64" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="56" y="486" font-weight="600">storage.objects (bucket documents)</text>
+    <text x="56" y="508" font-size="12" fill="#475569">SELECT &#183; INSERT &#183; DELETE</text>
+    <rect x="380" y="460" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="396" y="486">own prefix &lt;uid&gt;/&#8230; for all three</text>
+    <text x="396" y="508" font-size="12" fill="#166534">uploads land at documents/&lt;uid&gt;/&lt;docId&gt;/&lt;file&gt;</text>
+    <rect x="770" y="460" width="390" height="64" fill="#f0fdf4" stroke="#e2e8f0"/>
+    <text x="786" y="486">no direct access &#8212; gets a signed URL from the API</text>
+    <text x="786" y="508" font-size="12" fill="#166534">GET /documents/{id}/url &#8594; 600 s link</text>
+    <rect x="1160" y="460" width="400" height="64" fill="#fef2f2" stroke="#e2e8f0"/>
+    <text x="1176" y="486">no direct access</text>
+    <text x="1176" y="508" font-size="12" fill="#b91c1c">GET &#8230;/url &#8594; 404 &#183; ingest of another's path &#8594; 403</text>
+  </g>
+
+  <!-- footer -->
+  <g font-size="12" fill="#475569">
+    <text x="40" y="560" font-weight="600">Verified by</text>
+    <text x="40" y="582">scripts/check_rls.py &#8212; 19 check() + 4 denied() = 23 assertions: every statement above runs as the user (SET LOCAL ROLE authenticated + claims), the HTTP rows again through PostgREST with real bearer tokens.</text>
+    <text x="40" y="604">API denials that are not RLS (403 non-owner share, 403 foreign storage_path, 404 unknown share email) are asserted in scripts/e2e.py.</text>
+  </g>
+</svg>

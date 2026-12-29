@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="800" viewBox="0 0 1600 800" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker>
+    <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a855f7"/></marker>
+  </defs>
+  <rect width="1600" height="800" fill="#ffffff"/>
+  <text x="40" y="44" font-size="24" font-weight="700" fill="#0f172a">Schema &#8212; supabase/migrations/0001_schema.sql</text>
+  <text x="40" y="70" font-size="14" fill="#475569">Five tables, one enum, row-level security on every table. Solid arrows run child &#8594; parent (foreign key, all ON DELETE CASCADE).</text>
+
+  <!-- documents -->
+  <rect x="400" y="100" width="400" height="220" rx="10" fill="#fff7ed" stroke="#f97316"/>
+  <rect x="400" y="100" width="400" height="34" rx="10" fill="#f97316"/>
+  <text x="420" y="123" font-size="14" font-weight="700" fill="#ffffff">public.documents</text>
+  <g font-size="12" fill="#0f172a" font-family="JetBrains Mono, ui-monospace, monospace">
+    <text x="420" y="156">id uuid PK  default gen_random_uuid()</text>
+    <text x="420" y="176">owner_id uuid  FK &#8594; auth.users</text>
+    <text x="420" y="196">title, filename, storage_path text</text>
+    <text x="420" y="216">status text  pending | processing | ready | failed</text>
+    <text x="420" y="236">error text  (user-safe reason when failed)</text>
+    <text x="420" y="256">page_count int, chunk_count int</text>
+    <text x="420" y="276">created_at timestamptz</text>
+    <text x="420" y="302" font-size="11" fill="#7c2d12">RLS enabled &#183; search reads status = 'ready' only</text>
+  </g>
+
+  <!-- document_access -->
+  <rect x="900" y="100" width="340" height="160" rx="10" fill="#ecfdf5" stroke="#059669"/>
+  <rect x="900" y="100" width="340" height="34" rx="10" fill="#059669"/>
+  <text x="920" y="123" font-size="14" font-weight="700" fill="#ffffff">public.document_access</text>
+  <g font-size="12" fill="#064e3b" font-family="JetBrains Mono, ui-monospace, monospace">
+    <text x="920" y="156">document_id uuid  FK &#8594; documents</text>
+    <text x="920" y="176">user_id uuid  FK &#8594; auth.users</text>
+    <text x="920" y="196">role access_role  owner | viewer</text>
+    <text x="920" y="216">PK (document_id, user_id)</text>
+    <text x="920" y="242" font-size="11">idx document_access_user_idx (user_id)</text>
+  </g>
+
+  <!-- storage -->
+  <rect x="1320" y="100" width="240" height="160" rx="10" fill="#faf5ff" stroke="#a855f7" stroke-dasharray="6 4"/>
+  <rect x="1320" y="100" width="240" height="34" rx="10" fill="#a855f7"/>
+  <text x="1340" y="123" font-size="13" font-weight="700" fill="#ffffff">storage.objects</text>
+  <g font-size="12" fill="#4c1d95" font-family="JetBrains Mono, ui-monospace, monospace">
+    <text x="1340" y="156">bucket "documents"</text>
+    <text x="1340" y="176">private &#183; 50 MB limit</text>
+    <text x="1340" y="196">name = &lt;ownerId&gt;/&lt;docId&gt;/</text>
+    <text x="1352" y="212">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&lt;filename&gt;</text>
+    <text x="1340" y="236" font-size="11">policy: prefix = auth.uid()</text>
+    <text x="1340" y="250" font-size="11">select &#183; insert &#183; delete</text>
+  </g>
+
+  <!-- chunks -->
+  <rect x="400" y="420" width="400" height="180" rx="10" fill="#fff7ed" stroke="#f97316"/>
+  <rect x="400" y="420" width="400" height="34" rx="10" fill="#f97316"/>
+  <text x="420" y="443" font-size="14" font-weight="700" fill="#ffffff">public.chunks</text>
+  <g font-size="12" fill="#0f172a" font-family="JetBrains Mono, ui-monospace, monospace">
+    <text x="420" y="476">id uuid PK</text>
+    <text x="420" y="496">document_id uuid  FK &#8594; documents</text>
+    <text x="420" y="516">ordinal int, page int   unique (document_id, ordinal)</text>
+    <text x="420" y="536">content text</text>
+    <text x="420" y="556">embedding vector(1536) not null</text>
+    <text x="420" y="576">tsv tsvector generated always as</text>
+    <text x="440" y="592" font-size="11">&#160;&#160;to_tsvector('english', content) stored</text>
+  </g>
+
+  <!-- conversations -->
+  <rect x="900" y="340" width="340" height="120" rx="10" fill="#eff6ff" stroke="#3b82f6"/>
+  <rect x="900" y="340" width="340" height="34" rx="10" fill="#3b82f6"/>
+  <text x="920" y="363" font-size="14" font-weight="700" fill="#ffffff">public.conversations</text>
+  <g font-size="12" fill="#1e3a8a" font-family="JetBrains Mono, ui-monospace, monospace">
+    <text x="920" y="396">id uuid PK</text>
+    <text x="920" y="416">user_id uuid  FK &#8594; auth.users</text>
+    <text x="920" y="436">title text  default 'New conversation'</text>
+    <text x="920" y="452" font-size="11">created_at, updated_at timestamptz</text>
+  </g>
+
+  <!-- messages -->
+  <rect x="900" y="500" width="340" height="140" rx="10" fill="#eff6ff" stroke="#3b82f6"/>
+  <rect x="900" y="500" width="340" height="34" rx="10" fill="#3b82f6"/>
+  <text x="920" y="523" font-size="14" font-weight="700" fill="#ffffff">public.messages</text>
+  <g font-size="12" fill="#1e3a8a" font-family="JetBrains Mono, ui-monospace, monospace">
+    <text x="920" y="556">id uuid PK</text>
+    <text x="920" y="576">conversation_id uuid  FK &#8594; conversations</text>
+    <text x="920" y="596">role text  user | assistant  (check)</text>
+    <text x="920" y="616">content text, citations jsonb</text>
+    <text x="920" y="632" font-size="11">created_at timestamptz</text>
+  </g>
+
+  <!-- auth.users: bottom-left -->
+  <rect x="40" y="440" width="280" height="100" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-dasharray="6 4"/>
+  <text x="60" y="466" font-size="14" font-weight="700" fill="#0f172a">auth.users</text>
+  <text x="60" y="486" font-size="12" fill="#475569">(owned by Supabase Auth)</text>
+  <g font-size="12" fill="#334155" font-family="JetBrains Mono, ui-monospace, monospace">
+    <text x="60" y="510">id uuid PK</text>
+    <text x="60" y="528">email</text>
+  </g>
+
+  <!-- arrows child -> parent -->
+  <g stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#a)">
+    <!-- document_access.document_id -> documents -->
+    <path d="M900 156 H806"/>
+    <!-- document_access.user_id -> auth.users (down the gap between columns, then left) -->
+    <path d="M900 176 H846 V700 H175 V546"/>
+    <!-- documents.owner_id -> auth.users -->
+    <path d="M400 176 H330 V434"/>
+    <!-- chunks.document_id -> documents -->
+    <path d="M600 420 V326"/>
+    <!-- conversations.user_id -> auth.users -->
+    <path d="M900 380 H860 V668 H160 V546"/>
+    <!-- messages -> conversations -->
+    <path d="M1070 500 V466"/>
+  </g>
+  <!-- documents.storage_path -> storage.objects -->
+  <path d="M800 236 H860 V280 H1300 V180 H1314" stroke="#a855f7" stroke-width="2" fill="none" stroke-dasharray="5 5" marker-end="url(#p)"/>
+
+  <!-- labels -->
+  <g font-size="11" fill="#64748b">
+    <text x="866" y="440" transform="rotate(90 866 440)">user_id (document_access &#183; conversations)</text>
+    <text x="186" y="714"> </text>
+    <text x="336" y="300" transform="rotate(90 336 300)">owner_id</text>
+    <text x="866" y="262" fill="#a855f7">storage_path (no FK)</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="12" fill="#475569">
+    <text x="360" y="676" font-weight="600">Indexes</text>
+    <text x="360" y="698">chunks: btree (document_id) &#183; gin (tsv) &#183; HNSW embedding vector_cosine_ops (m=16, ef_construction=64)</text>
+    <text x="360" y="720">document_access (user_id) &#183; messages (conversation_id, created_at) &#183; conversations (user_id, updated_at desc)</text>
+    <text x="360" y="742">access_role is a Postgres enum. Storage policies (0002_storage.sql) are prefix-based:</text>
+    <text x="360" y="760">a viewer never touches the bucket &#8212; the API mints a signed URL for anyone holding a document_access row.</text>
+  </g>
+</svg>
