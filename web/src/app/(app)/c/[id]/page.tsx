@@ -1,13 +1,12 @@
 "use client";
 
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, use } from "react";
 
 import { api } from "../../../../../convex/_generated/api";
-import { NavTab, SignOut } from "@/components/pane/nav";
-import { ThemeToggle } from "@/components/pane/theme-toggle";
+import { AppShell } from "@/components/pane/app-shell";
 import { Button } from "@/components/ui/button";
 import type { GenericId as Id } from "convex/values";
 import { useQuery } from "convex/react";
@@ -63,11 +62,11 @@ function Source({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <Shell title={doc.title}>
-      <div className="mx-auto w-full max-w-3xl px-6 py-8" data-testid="source-chunks">
+      <div className="mt-8 flex flex-col" data-testid="source-chunks">
         {[...pages].map(([page, items]) => (
-          <section key={page} className="mb-8">
-            <h2 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground">Page {page}</h2>
-            <div className="flex flex-col gap-3">
+          <section key={page} className="grid gap-6 border-t border-hairline py-6 lg:grid-cols-[120px_1fr]">
+            <h2 className="mono text-[11px] font-medium text-ink-muted">Page {page}</h2>
+            <div className="flex flex-col gap-4">
               {items.map((c) => (
                 <article
                   key={c._id}
@@ -75,11 +74,11 @@ function Source({ params }: { params: Promise<{ id: string }> }) {
                   data-testid="source-chunk"
                   className={
                     c._id === target
-                      ? "rounded-2xl border border-ring bg-secondary/60 p-4"
-                      : "rounded-2xl p-4"
+                      ? "border-l-2 border-ledger bg-card-surface py-2 pr-4 pl-4"
+                      : "py-2 pr-4 pl-4"
                   }
                 >
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed">{c.text}</p>
+                  <p className="text-[14px] leading-[22px] text-ink">{c.text}</p>
                 </article>
               ))}
             </div>
@@ -92,30 +91,16 @@ function Source({ params }: { params: Promise<{ id: string }> }) {
 
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col gap-4 p-4">
-      <div className="backdrop" />
-      <header className="flex items-center gap-2">
+    <AppShell title={title}>
+      <div className="mt-3 flex items-center gap-3">
         <Button asChild variant="ghost" size="sm">
           <Link href="/chat">
             <ArrowLeft data-icon="inline-start" />
-            Chat
+            Back to chat
           </Link>
         </Button>
-        <div className="glass ml-auto flex items-center gap-2 rounded-2xl px-4 py-3">
-          <NavTab href="/chat">Chat</NavTab>
-          <NavTab href="/documents">Documents</NavTab>
-          <NavTab href="/settings">Settings</NavTab>
-          <ThemeToggle />
-          <SignOut />
-        </div>
-      </header>
-      <main className="glass flex-1 rounded-2xl">
-        <div className="sticky top-4 flex items-center gap-2 border-b border-border/60 px-6 py-3">
-          <FileText className="size-4 text-muted-foreground" />
-          <h1 className="truncate text-sm font-medium">{title}</h1>
-        </div>
-        {children}
-      </main>
-    </div>
+      </div>
+      {children}
+    </AppShell>
   );
 }

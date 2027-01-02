@@ -24,7 +24,7 @@ export function SignOut() {
   );
 }
 
-/** Active link for the top-level destinations. */
+/** Active link for the top-level destinations: a square tab, ink when open. */
 export function NavTab({ href, children }: { href: string; children: React.ReactNode }) {
   const pathname = usePathname();
   const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -32,7 +32,7 @@ export function NavTab({ href, children }: { href: string; children: React.React
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className="rounded-full px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-secondary-foreground"
+      className="rounded-sm px-2.5 py-1 text-[13px] font-medium text-ink-muted transition-colors hover:text-ink aria-[current=page]:bg-card-surface aria-[current=page]:text-ink aria-[current=page]:shadow-[inset_0_0_0_1px_var(--hairline)]"
     >
       {children}
     </Link>

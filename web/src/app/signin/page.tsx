@@ -1,10 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function SignInPage() {
   const [error, setError] = useState<string | null>(null);
@@ -22,27 +22,47 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-6">
-      <div className="backdrop" />
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-2xl">Sign in to Pane</CardTitle>
-          <CardDescription>Ask your documents. Only the ones you can see.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+    <main className="grid min-h-dvh lg:grid-cols-2">
+      {/* Left: the brand statement and the product as one cited answer. */}
+      <section className="hidden flex-col justify-between border-r border-hairline bg-paper px-12 py-10 lg:flex">
+        <span className="display text-[22px] leading-none">Pane</span>
+        <div>
+          <h1 className="display max-w-md text-[3.25rem] leading-[1]">Ask your documents. Answers you can check.</h1>
+          <p className="mt-6 max-w-sm text-[14px] leading-[22px] text-ink-muted">
+            Answers arrive with numbered citations. Each one names a document and a page, so you can open the
+            passage instead of trusting the summary.
+          </p>
+        </div>
+        <p className="mono text-[11px] text-ink-faint">Never shown to you, not even in search.</p>
+      </section>
+
+      {/* Right: one thing to do. */}
+      <section className="flex flex-col bg-card-surface px-12 py-10">
+        <span className="display text-[22px] leading-none lg:invisible">Pane</span>
+        <div className="flex flex-1 flex-col justify-center">
+          <h2 className="display text-[2.25rem]">Sign in</h2>
+          <p className="mt-3 max-w-sm text-[14px] leading-[22px] text-ink-muted">
+            Pane uses your Google account. No separate password to remember.
+          </p>
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="mt-6 border-l-2 border-ledger bg-card-surface pl-3 text-sm text-ledger">
               {error}
             </p>
           )}
-          <Button type="button" onClick={onGoogle} disabled={pending} className="w-full">
+          <Button type="button" onClick={onGoogle} disabled={pending} className="mt-8 w-full max-w-sm">
             {pending ? "Signing in…" : "Continue with Google"}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            Pane uses your Google account. No separate password to remember.
+          <p className="mt-6 text-[12px] leading-[18px] text-ink-faint">
+            You only ever see the documents you own or that were shared with you.
           </p>
-        </CardContent>
-      </Card>
+        </div>
+        <Link
+          href="https://github.com/AIB1TAL0S/pane"
+          className="mono text-[11px] text-ink-faint underline underline-hairline underline-offset-4 hover:text-ink-muted"
+        >
+          Open source on GitHub
+        </Link>
+      </section>
     </main>
   );
 }

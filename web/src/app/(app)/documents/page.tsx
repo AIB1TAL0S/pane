@@ -1,26 +1,19 @@
 "use client";
 
-import { ExternalLink, FileText, Share2, Trash2 } from "lucide-react";
+import { ExternalLink, Share2, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/errors";
 
 import { api } from "../../../../convex/_generated/api";
+import { AppShell } from "@/components/pane/app-shell";
 import { ShareDialog } from "@/components/pane/share-dialog";
-import { NavTab, SignOut } from "@/components/pane/nav";
-import { ThemeToggle } from "@/components/pane/theme-toggle";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import type { GenericId as Id } from "convex/values";
 import { useConvex, useMutation, useQuery } from "convex/react";
+
+const ACCEPT = ".pdf,.txt,.md,application/pdf,text/plain,text/markdown";
 
 export default function DocumentsPage() {
   const convex = useConvex();
@@ -29,6 +22,7 @@ export default function DocumentsPage() {
   const createDocument = useMutation(api.documents.createDocument);
   const deleteDocument = useMutation(api.documents.deleteDocument);
   const [sharing, setSharing] = useState<Id<"documents"> | null>(null);
+  const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   /** The stored file's signed URL, minted on demand and only for documents you can read. */
@@ -53,80 +47,99 @@ export default function DocumentsPage() {
     });
   }
 
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    const toastId = toast.loading(`Reading ${file.name}…`);
+    try {
+      await upload(file);
+      toast.success(`Added ${file.name}`, { id: toastId });
+    } catch (err) {
+      toast.error(errorMessage(err, "upload failed"), { id: toastId });
+    }
+  }
+
+  const input = (
+    <input
+      ref={fileInput}
+      type="file"
+      accept={ACCEPT}
+      multiple
+      className="hidden"
+      data-testid="file-input"
+      onChange={(e) => {
+        void Promise.all(Array.from(e.target.files ?? []).map(onFile));
+        e.target.value = "";
+      }}
+    />
+  );
+
   return (
-    <div className="flex min-h-dvh flex-col gap-4 p-4">
-      <div className="backdrop" />
-      <header className="glass flex items-center gap-2 rounded-2xl px-4 py-3">
-        <h1 className="mr-auto text-base font-semibold tracking-tight">Pane</h1>
-        <NavTab href="/chat">Chat</NavTab>
-        <NavTab href="/documents">Documents</NavTab>
-        <NavTab href="/settings">Settings</NavTab>
-        <ThemeToggle />
-        <SignOut />
-      </header>
+    <AppShell title="Documents">
+      <div className="mt-2 flex items-end justify-between gap-4">
+        <p className="text-[14px] leading-[22px] text-ink-muted">Upload, then share with specific people.</p>
+        <Button onClick={() => fileInput.current?.click()} data-testid="upload-button">
+          <Upload data-icon="inline-start" />
+          Upload
+        </Button>
+      </div>
 
-      <main className="glass mx-auto flex w-full max-w-4xl flex-1 flex-col rounded-2xl p-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold">Documents</h2>
-            <p className="text-sm text-muted-foreground">Upload, then share with specific people.</p>
-          </div>
-          <Button onClick={() => fileInput.current?.click()} data-testid="upload-button">
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
-              className="hidden"
-              data-testid="file-input"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file) return;
-                const toastId = toast.loading(`Reading ${file.name}…`);
-                try {
-                  await upload(file);
-                  toast.success(`Added ${file.name}`, { id: toastId });
-                } catch (err) {
-                  toast.error(errorMessage(err, "upload failed"), { id: toastId });
-                }
-              }}
-            />
-            Upload
-          </Button>
+      {docs === undefined ? (
+        <p className="mt-8 text-sm text-ink-muted">Loading…</p>
+      ) : docs.length === 0 ? (
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Drop a PDF, Markdown or text file, or press Enter to choose one"
+          data-testid="dropzone"
+          onClick={() => fileInput.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              fileInput.current?.click();
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void Promise.all(Array.from(e.dataTransfer.files).map(onFile));
+          }}
+          className={`mt-6 flex cursor-pointer flex-col items-center justify-center gap-3 border border-dashed px-6 py-20 text-center transition-colors ${
+            dragging ? "border-ink bg-card-surface" : "border-ink-faint hover:border-ink hover:bg-card-surface"
+          }`}
+        >
+          <span className="display text-[1.5rem]">No documents yet</span>
+          <span className="max-w-sm text-[13px] leading-[20px] text-ink-muted">
+            Drop a PDF, Markdown or text file here. Pane keeps the page numbers so answers can cite them.
+          </span>
+          <span className="mono mt-1 text-[11px] text-ink-faint">PDF · MD · TXT</span>
         </div>
-
-        {docs === undefined ? (
-          <p className="mt-6 text-sm text-muted-foreground">Loading…</p>
-        ) : docs.length === 0 ? (
-          <Empty className="mt-6">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <FileText />
-              </EmptyMedia>
-              <EmptyTitle>No documents yet</EmptyTitle>
-              <EmptyDescription>Upload a PDF, Markdown or text file to start asking questions.</EmptyDescription>
-            </EmptyHeader>
-            <Button variant="outline" onClick={() => fileInput.current?.click()}>
-              Choose a file
-            </Button>
-          </Empty>
-        ) : (
-          <ul className="mt-6 flex flex-col gap-3" data-testid="doc-list">
-            {docs.map((d) => (
-              <li key={d._id} className="neu-inset flex items-center gap-3 rounded-2xl p-4" data-testid="doc-row">
-                <FileText className="size-5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <Link href={`/c/${d._id}`} className="font-medium hover:underline">
-                    {d.title}
-                  </Link>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {d.status === "ready" && d.pageCount != null && `${d.pageCount} page${d.pageCount === 1 ? "" : "s"} · `}
-                    {d.chunkCount ?? 0} chunks · {d.role}
-                    {d.status === "error" && d.error && ` · ${d.error}`}
-                  </p>
-                </div>
-                {d.status === "error" && <Badge variant="destructive">failed</Badge>}
-                {d.status === "uploading" && <Badge>processing</Badge>}
+      ) : (
+        <ul className="mt-6 flex flex-col" data-testid="doc-list">
+          {docs.map((d) => (
+            <li
+              key={d._id}
+              data-testid="doc-row"
+              className="group grid grid-cols-[1fr_auto] items-center gap-4 border-t border-hairline py-3 last:border-b"
+              onDragOver={(e) => e.preventDefault()}
+            >
+              <div className="min-w-0">
+                <Link href={`/c/${d._id}`} className="text-[14px] font-medium leading-[20px] text-ink hover:underline">
+                  {d.title}
+                </Link>
+                <p className="mono mt-0.5 truncate text-[11px] leading-[16px] text-ink-muted">
+                  {d.status === "ready" && d.pageCount != null && `${d.pageCount} p. · `}
+                  {d.chunkCount ?? 0} chunks · {d.role}
+                  {d.status === "error" && d.error && ` · ${d.error}`}
+                </p>
+              </div>
+              <div className="flex items-center gap-1">
+                {d.status === "error" && <span className="mono rounded-sm px-1.5 py-0.5 text-[10px] text-ledger">failed</span>}
+                {d.status === "uploading" && <span className="mono rounded-sm border border-hairline px-1.5 py-0.5 text-[10px] text-ink-muted">processing</span>}
                 {d.status === "ready" && (
                   <Button
                     variant="ghost"
@@ -164,13 +177,14 @@ export default function DocumentsPage() {
                     <Trash2 />
                   </Button>
                 )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </main>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {input}
 
       {sharing && <ShareDialog docId={sharing} onClose={() => setSharing(null)} />}
-    </div>
+    </AppShell>
   );
 }

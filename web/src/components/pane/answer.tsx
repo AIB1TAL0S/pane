@@ -6,8 +6,9 @@ import Link from "next/link";
 import type { Citation } from "@/lib/types";
 
 /**
- * Renders answer text with [n] markers as glass citation chips. Each chip hovers a glass preview
- * of the cited passage; clicking opens the source viewer scrolled to the chunk.
+ * Renders answer text with [n] markers as citation chips: the small ledger-red squares that
+ * are Pane's signature. Each chip hovers a preview of the cited passage; clicking opens the
+ * source viewer scrolled to the chunk.
  */
 export function Answer({ text, citations }: { text: string; citations: Citation[] }) {
   const byN = new Map(citations.map((c) => [c.n, c]));
@@ -31,7 +32,7 @@ export function CitationChip({ c }: { c: Citation }) {
       <HoverCard.Trigger asChild>
         <Link
           href={`/c/${c.documentId}?chunk=${c.chunkId}`}
-          className="citation-chip inline-flex items-center gap-1 align-baseline"
+          className="citation-chip"
           data-testid="citation-chip"
         >
           {c.n}
@@ -41,12 +42,11 @@ export function CitationChip({ c }: { c: Citation }) {
         <HoverCard.Content
           side="top"
           align="start"
-          className="z-50 w-80 glass rounded-2xl p-4 text-sm text-popover-foreground shadow-lg/0 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=bottom]:slide-in-from-bottom-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2"
+          className="z-50 w-80 border border-hairline bg-card-surface p-4 text-sm text-ink duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=bottom]:slide-in-from-bottom-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2"
         >
-          <p className="line-clamp-6 whitespace-pre-line text-muted-foreground">{c.snippet}</p>
-          <p className="mt-3 text-xs font-medium text-foreground">
-            {c.documentTitle}
-            <span className="text-muted-foreground"> · p. {c.page}</span>
+          <p className="line-clamp-6 whitespace-pre-line leading-[20px] text-ink">{c.snippet}</p>
+          <p className="mono mt-3 border-t border-hairline pt-2 text-[11px] text-ink-muted">
+            {c.documentTitle} · p. {c.page}
           </p>
         </HoverCard.Content>
       </HoverCard.Portal>

@@ -1,80 +1,77 @@
 @import "tailwindcss";
 
-/* Pane theme: glass + soft neumorphism (specs/simple-rag-project-spec.md).
-   Every shadcn component reads the semantic variables below; the spec's tokens are
-   mapped onto them so Card/Button/Input/Sheet/HoverCard pick the look up without edits. */
+/* Pane theme: paper and ink, with one ledger red.
+   Every shadcn component reads the semantic variables below, so Card/Button/Input/Sheet/
+   HoverCard pick the look up without edits. Depth comes from hairlines and one surface
+   step (paper → card); nothing is translucent, blurred, or glowing. */
 
 :root {
-  /* Backdrop: low-saturation indigo → sky → pink */
-  --background: linear-gradient(135deg, #eef2ff 0%, #e0f2fe 50%, #fce7f3 100%);
-  --background-solid: #eef2ff; /* used where a gradient can't go (e.g. input caret, scrollbars) */
-  --foreground: #1c1f2e;
+  --paper: #f7f6f2;
+  --card-surface: #ffffff;
+  --ink: #1a1a18;
+  --ink-muted: #6b6a65;
+  --ink-faint: #a3a29b;
+  --ledger-red: #b5301f;
+  --ledger-red-wash: #f6e3df;
+  --hairline: #e4e2db;
+  --rule: #1a1a18;
+  --success-ink: #2f6b3a;
 
-  /* Glass fill + border */
-  --card: rgb(255 255 255 / 0.55);
-  --card-foreground: #1c1f2e;
-  --popover: rgb(255 255 255 / 0.78);
-  --popover-foreground: #1c1f2e;
-  --glass-border: rgb(255 255 255 / 0.7);
+  --background: var(--paper);
+  --background-solid: var(--paper);
+  --foreground: var(--ink);
 
-  /* Accent + neutrals */
-  --primary: #6366f1;
-  --primary-foreground: #ffffff;
-  --secondary: rgb(99 102 241 / 0.12);
-  --secondary-foreground: #3f41c9;
-  --muted: rgb(99 102 241 / 0.09);
-  --muted-foreground: #565b73;
-  --accent: rgb(99 102 241 / 0.14);
-  --accent-foreground: #3f41c9;
-  --border: rgb(28 31 46 / 0.1);
-  --input: rgb(255 255 255 / 0.6);
-  --ring: #6366f1;
+  --card: var(--card-surface);
+  --card-foreground: var(--ink);
+  --popover: var(--card-surface);
+  --popover-foreground: var(--ink);
+  --glass-border: var(--hairline);
 
-  --destructive: #d9363e;
+  /* Ink is the primary action; the wash is its quiet tint. Red is reserved for citations. */
+  --primary: var(--ink);
+  --primary-foreground: var(--paper);
+  --secondary: #ecebe5;
+  --secondary-foreground: var(--ink);
+  --muted: #f0efe9;
+  --muted-foreground: var(--ink-muted);
+  --accent: var(--ledger-red-wash);
+  --accent-foreground: var(--ledger-red);
+  --border: var(--hairline);
+  --input: var(--hairline);
+  --ring: var(--ink);
+
+  --destructive: var(--ledger-red);
   --destructive-foreground: #ffffff;
-  --success: #15803d;
+  --success: var(--success-ink);
 
-  /* Neumorphic dual shadows: dark bottom-right, light top-left */
-  --shadow-raised: 6px 6px 14px #c9d1e3, -6px -6px 14px #ffffff;
-  --shadow-pressed: inset 6px 6px 14px #c9d1e3, inset -6px -6px 14px #ffffff;
-  --shadow-float: 0 12px 32px rgb(28 31 46 / 0.12), 0 2px 8px rgb(28 31 46 / 0.06);
-
-  --radius: 1rem;
+  --radius: 0.25rem;
 }
 
 .dark {
-  --background: linear-gradient(135deg, #0b1020 0%, #1a1440 50%, #0f2a3a 100%);
-  --background-solid: #0b1020;
-  --foreground: #e8eaf4;
-
-  --card: rgb(255 255 255 / 0.08);
-  --card-foreground: #e8eaf4;
-  --popover: rgb(20 24 48 / 0.92);
-  --popover-foreground: #e8eaf4;
-  --glass-border: rgb(255 255 255 / 0.14);
-
-  --primary: #818cf8;
-  --primary-foreground: #0b1020;
-  --secondary: rgb(129 140 248 / 0.18);
-  --secondary-foreground: #c7d2fe;
-  --muted: rgb(255 255 255 / 0.08);
-  --muted-foreground: #a3aac4;
-  --accent: rgb(129 140 248 / 0.2);
-  --accent-foreground: #c7d2fe;
-  --border: rgb(255 255 255 / 0.1);
-  --input: rgb(255 255 255 / 0.12);
-  --ring: #818cf8;
-
-  --destructive: #f87171;
-  --destructive-foreground: #0b1020;
-  --success: #4ade80;
-
-  --shadow-raised: 6px 6px 14px #05070f, -6px -6px 14px #1b2340;
-  --shadow-pressed: inset 6px 6px 14px #05070f, inset -6px -6px 14px #1b2340;
-  --shadow-float: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
+  --paper: #141413;
+  --card-surface: #1c1c1b;
+  --ink: #eceae4;
+  --ink-muted: #8e8d87;
+  --ink-faint: #5e5d58;
+  --ledger-red: #e0614f;
+  --ledger-red-wash: #3a1f1b;
+  --hairline: #2a2a28;
+  --rule: #eceae4;
+  --success-ink: #7fc28a;
 }
 
 @theme inline {
+  --color-paper: var(--paper);
+  --color-card-surface: var(--card-surface);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-ledger: var(--ledger-red);
+  --color-ledger-wash: var(--ledger-red-wash);
+  --color-hairline: var(--hairline);
+  --color-rule: var(--rule);
+  --color-success-ink: var(--success-ink);
+
   --color-background: var(--background-solid);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -95,126 +92,124 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-lg: var(--radius);
+  --radius-sm: calc(var(--radius) - 1px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
   --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-2xl: calc(var(--radius) + 6px);
+  --radius-3xl: calc(var(--radius) + 8px);
+  --radius-4xl: calc(var(--radius) + 12px);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --shadow-raised: var(--shadow-raised);
-  --shadow-pressed: var(--shadow-pressed);
-  --shadow-float: var(--shadow-float);
+  --font-display: var(--font-instrument-serif);
 }
 
 @custom-variant dark (&:is(.dark *));
 
-/* `--font-sans` is only emitted inline by `@theme inline`, so read the family the layout defines. */
 body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), Inter, system-ui, sans-serif;
-  background: var(--background-solid);
+  background: var(--paper);
 }
 
-/* Backdrop: the gradient sits on a fixed layer so glass panels blur something consistent. */
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background: var(--background);
-}
-
-/* Glass: translucent fill, blur, thin light border. Falls back to a solid surface
-   where backdrop-filter is unsupported (keep the text contrast the spec requires). */
+/* Surfaces. `.glass` is kept as the one surface class every panel uses: a solid card on
+   a hairline. `.neu` / `.neu-inset` are the control and inset-field equivalents. */
 .glass {
-  background: var(--card);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-float);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: var(--card-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
 }
 
-.dark .glass {
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+.neu {
+  background: var(--card-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out;
 }
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass {
-    background: var(--popover);
-  }
+.neu:hover {
+  border-color: var(--ink-muted);
 }
 
-/* Citation chips: small glass pills marking a cited passage (spec, "Citation chips").
-   Inline in an answer, so they size to the text around them. */
+.neu-inset {
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+
+.neu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  color: var(--ink-muted);
+}
+
+.neu-icon:hover {
+  color: var(--ink);
+  background: var(--muted);
+}
+
+.glass:focus-visible,
+.neu:focus-visible,
+.neu-icon:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Citation chip: the signature. A small ledger-red square with a mono number, used inline
+   in an answer, in source rows, and in the hero. The only colored element in the system. */
 .citation-chip {
-  padding: 0.125rem 0.5rem;
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-foreground);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.25;
-  vertical-align: baseline;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 0.3125rem;
+  border-radius: 3px;
+  background: var(--ledger-red);
+  color: #ffffff;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  vertical-align: 2px;
   text-decoration: none;
-  transition: background-color 160ms ease-out;
+  user-select: none;
+  transition: opacity 140ms ease-out;
 }
 
 .citation-chip:hover {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  opacity: 0.85;
 }
 
 .citation-chip:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-/* Neumorphic controls: raised by default, pressed state flips to an inset shadow. */
-.neu {
-  background: var(--background-solid);
-  border: 1px solid transparent;
-  box-shadow: var(--shadow-raised);
-  transition:
-    box-shadow 180ms ease,
-    transform 150ms ease;
+
+/* Display type: the two or three large headings. Serif, never bold. */
+.display {
+  font-family: var(--font-instrument-serif), Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--ink);
+  text-wrap: balance;
 }
 
-.neu:hover {
-  box-shadow:
-    7px 7px 16px #c9d1e3,
-    -7px -7px 16px #ffffff;
-}
-
-.neu:active,
-.neu[data-pressed],
-.neu:has([aria-pressed="true"]) {
-  box-shadow: var(--shadow-pressed);
-  transform: translateY(1px);
-}
-
-.neu-inset {
-  background: var(--background-solid);
-  border: 1px solid transparent;
-  box-shadow: var(--shadow-pressed);
-}
-
-/* Focus ring is always visible: shadows alone do not satisfy the spec's a11y rule. */
-.neu:focus-visible,
-.glass:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+/* Mono meta: page numbers, running headers, ledger indexes. */
+.mono {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Streaming caret: blinks while tokens arrive. */
 @keyframes caret {
   50% {
     opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .citation-chip {
-    transition: none;
   }
 }
 
@@ -226,14 +221,14 @@ body {
   margin-left: 2px;
   vertical-align: -0.15em;
   background: currentColor;
-  border-radius: 2px;
+  border-radius: 1px;
   animation: caret 1s steps(1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .citation-chip,
   .neu {
     transition: none;
-    transform: none !important;
   }
   .streaming-caret::after {
     animation: none;
