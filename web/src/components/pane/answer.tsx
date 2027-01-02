@@ -3,7 +3,7 @@
 import * as HoverCard from "@radix-ui/react-hover-card";
 import Link from "next/link";
 
-import type { Citation } from "@/lib/api/client";
+import type { Citation } from "@/lib/types";
 
 /**
  * Renders answer text with [n] markers as glass citation chips. Each chip hovers a glass preview
@@ -30,7 +30,7 @@ export function CitationChip({ c }: { c: Citation }) {
     <HoverCard.Root openDelay={200} closeDelay={100}>
       <HoverCard.Trigger asChild>
         <Link
-          href={`/c/${c.document_id}?chunk=${c.chunk_id}`}
+          href={`/c/${c.documentId}?chunk=${c.chunkId}`}
           className="citation-chip inline-flex items-center gap-1 align-baseline"
           data-testid="citation-chip"
         >
@@ -45,7 +45,7 @@ export function CitationChip({ c }: { c: Citation }) {
         >
           <p className="line-clamp-6 whitespace-pre-line text-muted-foreground">{c.snippet}</p>
           <p className="mt-3 text-xs font-medium text-foreground">
-            {c.document_title}
+            {c.documentTitle}
             <span className="text-muted-foreground"> · p. {c.page}</span>
           </p>
         </HoverCard.Content>

@@ -4,8 +4,8 @@ import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
-import { createClient } from "@/lib/supabase/client";
 
 export function SignOut() {
   const router = useRouter();
@@ -14,9 +14,8 @@ export function SignOut() {
       variant="ghost"
       size="sm"
       onClick={async () => {
-        await createClient().auth.signOut();
+        await authClient.signOut();
         router.replace("/signin");
-        router.refresh();
       }}
     >
       <LogOut data-icon="inline-start" />
@@ -25,7 +24,7 @@ export function SignOut() {
   );
 }
 
-/** Active link for the two top-level destinations. */
+/** Active link for the top-level destinations. */
 export function NavTab({ href, children }: { href: string; children: React.ReactNode }) {
   const pathname = usePathname();
   const active = pathname === href || pathname.startsWith(`${href}/`);

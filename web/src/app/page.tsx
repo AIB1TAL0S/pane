@@ -26,16 +26,10 @@ const STEPS = [
   },
 ] as const;
 
-/* Quoted from supabase/migrations/0001_schema.sql. */
-const POLICY = `create policy chunks_select on public.chunks for select
-  to authenticated using (public.has_access(document_id));`;
-
-/* `public.has_access(doc)` is true only for a row in `document_access`; ingest writes the
-   owner's row and sharing adds a `viewer` row (docs/design.md). */
 const ACCESS = [
   { who: "A document you uploaded", can: "You, and anyone you share it with." },
   { who: "A document shared with you", can: "You, like one of your own." },
-  { who: "Everyone else's documents", can: "Not retrievable by you, not even as a search result." },
+  { who: "Everyone else's documents", can: "Never shown to you, not even in search." },
 ] as const;
 
 export default function LandingPage() {
@@ -53,7 +47,7 @@ export default function LandingPage() {
               <Link href="/signin">Sign in</Link>
             </Button>
             <Button asChild>
-              <Link href="/signup">Create account</Link>
+              <Link href="/signin">Get started</Link>
             </Button>
             <ThemeToggle />
           </div>
@@ -72,7 +66,7 @@ export default function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Button size="lg" asChild>
-                <Link href="/signup">Create account</Link>
+                <Link href="/signin">Get started</Link>
               </Button>
               <Button size="lg" variant="outline" asChild>
                 <Link href="/signin">Sign in</Link>
@@ -105,31 +99,22 @@ export default function LandingPage() {
         </section>
 
         <section aria-labelledby="access" className="landing-container py-14 lg:py-20">
-          <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
-            <div>
-              <h2 id="access" className="landing-display landing-display--sub">
-                Who sees what
-              </h2>
-              <p className="landing-lede mt-4">
-                Access is enforced by Postgres row-level security, not by application code. Every
-                query runs as you, so a search can only return chunks of documents you own or that
-                were shared with you.
-              </p>
-              <dl className="landing-access mt-8">
-                {ACCESS.map((row) => (
-                  <div key={row.who} className="landing-access__row">
-                    <dt>{row.who}</dt>
-                    <dd>{row.can}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-            <div className="landing-policy glass">
-              <p className="landing-policy__label">The rule, as the database holds it</p>
-              <pre className="landing-code">
-                <code>{POLICY}</code>
-              </pre>
-            </div>
+          <div className="max-w-xl">
+            <h2 id="access" className="landing-display landing-display--sub">
+              Who sees what
+            </h2>
+            <p className="landing-lede mt-4">
+              Pane checks access on every request, so a search can only return passages of documents
+              you own or that were shared with you.
+            </p>
+            <dl className="landing-access mt-8">
+              {ACCESS.map((row) => (
+                <div key={row.who} className="landing-access__row">
+                  <dt>{row.who}</dt>
+                  <dd>{row.can}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </section>
       </main>
@@ -149,8 +134,8 @@ export default function LandingPage() {
               </Link>
             </li>
             <li>
-              <Link href="/signup" className="landing-link">
-                Create account
+              <Link href="/signin" className="landing-link">
+                Get started
               </Link>
             </li>
           </ul>

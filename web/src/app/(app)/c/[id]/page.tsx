@@ -3,13 +3,14 @@
 import { ArrowLeft, FileText } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState, use } from "react";
+import { Suspense, useEffect, useRef, use } from "react";
 
+import { api } from "../../../../../convex/_generated/api";
 import { NavTab, SignOut } from "@/components/pane/nav";
 import { ThemeToggle } from "@/components/pane/theme-toggle";
 import { Button } from "@/components/ui/button";
-import { ApiError, type Chunk } from "@/lib/api/client";
-import { useApi } from "@/lib/hooks";
+import type { GenericId as Id } from "convex/values";
+import { useQuery } from "convex/react";
 
 /** Document reader: every chunk in order, grouped by page, scrolled to `?chunk=`. */
 export default function SourcePage({ params }: { params: Promise<{ id: string }> }) {
@@ -22,20 +23,12 @@ export default function SourcePage({ params }: { params: Promise<{ id: string }>
 
 function Source({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const api = useApi();
+  const documentId = id as Id<"documents">;
   const search = useSearchParams();
   const target = search.get("chunk");
-  const [chunks, setChunks] = useState<Chunk[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const doc = useQuery(api.documents.getDocument, { documentId });
+  const chunks = useQuery(api.documents.listChunks, { documentId });
   const scrolled = useRef(false);
-
-  useEffect(() => {
-    if (!api) return;
-    api
-      .chunks(id)
-      .then(setChunks)
-      .catch((e) => setError(e instanceof ApiError ? e.message : "could not load this document"));
-  }, [api, id]);
 
   // Wait for the cited chunk to exist in the DOM, then bring it into view once.
   useEffect(() => {
@@ -44,28 +37,32 @@ function Source({ params }: { params: Promise<{ id: string }> }) {
     scrolled.current = true;
   }, [chunks, target]);
 
-  if (chunks === null) {
+  if (doc === undefined || chunks === undefined) {
     return (
       <Shell title="Document">
-        <p className="text-sm text-muted-foreground">{error ?? "Loading…"}</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      </Shell>
+    );
+  }
+  if (doc === null || chunks === null) {
+    return (
+      <Shell title="Document">
+        <p className="text-sm text-muted-foreground">This document does not exist or you do not have access to it.</p>
       </Shell>
     );
   }
   if (chunks.length === 0) {
     return (
-      <Shell title="Document">
-        <p className="text-sm text-muted-foreground">
-          {error ?? "This document has no readable content, or you do not have access to it."}
-        </p>
+      <Shell title={doc.title}>
+        <p className="text-sm text-muted-foreground">This document has no readable content yet.</p>
       </Shell>
     );
   }
 
-  const title = chunks[0].document_title;
   const pages = Map.groupBy(chunks, (c) => c.page);
 
   return (
-    <Shell title={title}>
+    <Shell title={doc.title}>
       <div className="mx-auto w-full max-w-3xl px-6 py-8" data-testid="source-chunks">
         {[...pages].map(([page, items]) => (
           <section key={page} className="mb-8">
@@ -73,16 +70,16 @@ function Source({ params }: { params: Promise<{ id: string }> }) {
             <div className="flex flex-col gap-3">
               {items.map((c) => (
                 <article
-                  key={c.id}
-                  id={`chunk-${c.id}`}
+                  key={c._id}
+                  id={`chunk-${c._id}`}
                   data-testid="source-chunk"
                   className={
-                    c.id === target
+                    c._id === target
                       ? "rounded-2xl border border-ring bg-secondary/60 p-4"
                       : "rounded-2xl p-4"
                   }
                 >
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed">{c.content}</p>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed">{c.text}</p>
                 </article>
               ))}
             </div>
@@ -107,6 +104,7 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
         <div className="glass ml-auto flex items-center gap-2 rounded-2xl px-4 py-3">
           <NavTab href="/chat">Chat</NavTab>
           <NavTab href="/documents">Documents</NavTab>
+          <NavTab href="/settings">Settings</NavTab>
           <ThemeToggle />
           <SignOut />
         </div>

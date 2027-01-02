@@ -4,18 +4,18 @@
 
 **Ask your documents. Answers you can check — and only ever see the documents you have access to.**
 
-A small RAG app: upload PDFs, text or Markdown, ask questions, get a streamed answer with clickable citations. Access is enforced by **Postgres row-level security**, not by application code — the API runs every query *as the caller*.
+A small RAG app: upload PDFs, text or Markdown, ask questions, get a streamed answer with clickable citations. Each user brings their own AI key; access is enforced in code, in one place, on every path — and this README says plainly what that does and does not guarantee.
 
-Next.js 16 · FastAPI · Supabase (Auth, Postgres + pgvector + FTS, Storage, RLS) · any OpenAI-compatible model · optional Jina reranker
+Next.js 16 · Convex (functions, database, file storage) · Better Auth (Google) · any OpenAI-compatible chat model + separate embedding provider · optional Jina reranker
 
-[Features](#-features) · [How it works](#-how-it-works) · [Why RLS](#-why-rls-instead-of-app-code-checks) · [Screens](#-screens) · [Install](#-install) · [Configure](#-configure) · [Verified behaviour](#-verified-behaviour) · [Limitations](#️-limitations--honest-notes)
+[Features](#-features) · [How it works](#-how-it-works) · [How access is enforced](#-how-access-is-enforced) · [Screens](#-screens) · [Install](#-install) · [Configure](#-configure) · [Verified behaviour](#-verified-behaviour) · [Limitations](#️-limitations--honest-notes)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/landing-dark.png">
-  <img src="docs/landing-light.png" alt="Pane landing page: headline, a mock answer with two citation chips, the three-step explanation and a 'Who sees what' section quoting the chunks RLS policy" width="100%">
+  <img src="docs/landing-light.png" alt="Pane landing page: headline, a mock answer with two citation chips, the three-step explanation and a 'Who sees what' section" width="100%">
 </picture>
 
-*The live landing page at <https://pane-web-gold.vercel.app>. Dark/light follows the viewer's system theme — both variants are real screenshots.*
+*The landing page. Dark/light follows the viewer's system theme — both variants are real screenshots, taken before the Convex migration; the public page has not changed since.*
 
 </div>
 
@@ -25,14 +25,15 @@ Next.js 16 · FastAPI · Supabase (Auth, Postgres + pgvector + FTS, Storage, RLS
 
 | | |
 |---|---|
-| **Permissions in the database** | Every `documents`/`chunks`/`messages` query runs under `SET LOCAL ROLE authenticated` with the caller's JWT claims. The search SQL has **no `owner_id` filter** — Postgres drops unreachable rows before ranking. |
+| **Access checked on every path** | Every query and mutation that touches a document calls `requireAccess` / `requireOwner` in `web/convex/access.ts` before reading a row. Search runs only over documents the caller owns or has been shared. This is code, not database policy — see [How access is enforced](#-how-access-is-enforced). |
 | **Answers with receipts** | Citations are `[n]` markers resolved to a chunk: document title, page number, snippet. Hover previews the passage; click opens the source viewer scrolled to that chunk. |
-| **Hybrid retrieval** | Vector (pgvector HNSW, cosine) + full-text (`websearch_to_tsquery`, `ts_rank_cd`), 50 each, fused by Reciprocal Rank Fusion (k = 60). Optional Jina rerank of the top 20 → keep 5. |
-| **Streaming** | Server-sent events: `token` events as the model writes, then one `citations` event, then `done`. The assistant row is written only after the stream completes. |
-| **Share by email** | Owner adds a `viewer` row; the recipient needs a Pane account with that email. Viewers get a 600-second signed URL — they never touch Storage directly. |
-| **Honest ingest** | PDF, TXT, Markdown. Anything else becomes a `failed` row with a user-visible reason and the uploaded file is removed. A failure never leaves a half-processed document. |
-| **Provider-agnostic** | Any OpenAI-compatible endpoint for embeddings and chat (`OPENAI_BASE_URL`). Reranking is the only optional extra. |
-| **Deployed as two Vercel projects** | API (Python) and web (Node) have different runtimes. Both connect to one hosted Supabase project. |
+| **Bring your own AI keys** | Each user saves a **chat** provider key and, separately, an **embedding** provider key in Settings. Both are stored encrypted (`users.encryptedApiKey` / `users.encryptedEmbedApiKey`, AES-GCM via WebCrypto), decrypted only inside `use node` actions, and never returned to the browser (`getAiSettings` answers `hasKey` / `hasEmbedKey`). A viewer's question is embedded with the viewer's embedding key, never the owner's. |
+| **Hybrid retrieval** | Vector (Convex `vectorIndex`, 1536-d) + text (Convex `searchIndex`), 50 each per document, fused by Reciprocal Rank Fusion (k = 60). Optional Jina rerank of the top 20 → keep 5 when `JINA_API_KEY` is set. |
+| **Streaming** | `POST /chat/stream` answers server-sent events: one `citations` event first, then `token` events as the model writes, then `done`. The user and assistant rows are written together after the stream completes. |
+| **Share by email** | Owner adds a `viewer` row by Google account email. The recipient needs a Pane account with that email — which is simply their Google identity. |
+| **Honest ingest** | PDF, TXT, Markdown. Anything else becomes an `error` row with a user-visible reason. Ingest runs as a scheduled action, so it survives the upload request ending. |
+| **Provider-agnostic** | Chat and embeddings are configured independently, per user. Chat: OpenAI, OpenRouter, Kilo Gateway or **Custom**. Embeddings: OpenAI, Jina or **Custom**. Any OpenAI-compatible endpoint works. |
+| **One deploy target** | One Next.js app on Vercel, one Convex deployment. No separate API project. |
 
 ---
 
@@ -40,393 +41,346 @@ Next.js 16 · FastAPI · Supabase (Auth, Postgres + pgvector + FTS, Storage, RLS
 
 ```mermaid
 flowchart LR
-    B([Browser · Supabase Auth]) -->|"POST /api/chat<br/>Bearer JWT"| N[Next.js client]
-    N -->|forward token| F[FastAPI get_current_user<br/>verify signature vs JWKS · iss · aud · exp]
-    F --> C[user_conn<br/>SET LOCAL ROLE authenticated<br/>set request.jwt.claims]
-    C --> V[(vector arm<br/>embedding &lt;=&gt; cosine · HNSW)]
-    C --> K[(keyword arm<br/>tsv @@ websearch_to_tsquery)]
-    V --> R[RRF k=60]
-    K --> R
-    R -->|JINA_API_KEY set| J[Jina rerank top 20 → 5]
-    R -->|no key| T[fused top 5]
-    J --> L[LLM: system + 10 turns + 5 passages + question]
-    T --> L
-    L -->|token* → citations → done| B
-    L -. after stream .-> M[(messages: user + assistant rows)]
+    B([Browser]) -->|"Google sign-in<br/>/api/auth/* (via the Next.js app)"| A[Better Auth (Google)<br/>on the Convex site]
+    A -->|"access token<br/>Authorization: Bearer"| B
+    B -->|"useQuery / useMutation<br/>+ Bearer token"| F[Convex functions<br/>requireUser · requireAccess · requireOwner]
+    B -->|"POST /chat/stream<br/>Bearer token"| H[http action /chat/stream]
+    H --> F
+    F --> D[(documents · chunks<br/>documentAccess · conversations · messages)]
+    F --> S[(Convex file storage)]
+    H -->|"decrypt both keys<br/>KEY_ENCRYPTION_SECRET"| K[AES-GCM]
+    H -->|"embed question<br/>embedding key"| E[Embedding provider<br/>OpenAI · Jina · Custom]
+    H -->|"chat/completions<br/>stream: true<br/>chat key"| O[Chat provider<br/>OpenAI · OpenRouter · Kilo · Custom]
+    O -.->|"token*"| H
+    H -->|"citations → token* → done"| B
+    H -. after stream .-> M[(messages: user + assistant rows)]
 ```
 
-<img src="docs/request-flow.png" alt="Request-flow diagram across four lanes — Browser, FastAPI, Postgres under RLS, Providers — showing JWT verification, the caller-scoped connection, hybrid retrieval, rerank, the chat model and the SSE response" width="100%">
-
-*One question end to end. The bearer JWT is the only identity input; the service-role key is used for Storage and the share-recipient lookup, never for a documents or chunks query.*
+*One question end to end. The browser talks to Convex three ways: Better Auth's `/api/auth/*` routes for the Google flow, the generated client for queries and mutations, and one HTTP action for the streamed answer. The user's two AI keys are decrypted only inside the backend for the single request that needs them.*
 
 ### Ingest
 
-1. The browser uploads bytes to Storage under `documents/<ownerId>/<docId>/<filename>` (a private bucket; the storage policy allows only the caller's own prefix).
-2. The browser calls `POST /api/documents` with the storage path, title and filename.
-3. The API inserts the `documents` row (`processing`) and the owner's `document_access` row, downloads the bytes with the service role, parses (`pypdf` for PDF — page numbers kept; TXT/MD are one page), chunks to ~500 tokens (`TARGET_CHARS = 2000`, hard cap 4000, never across a page), embeds in batches of 96 and inserts `chunks`, then flips the row to `ready` with `page_count` and `chunk_count`.
-4. Any failure → row `failed` with a user-safe message (`DocumentError` text; anything else becomes *"ingest failed; see the API logs"*), the file is deleted, and the request answers `422`.
+1. The browser calls `api.documents.generateUploadUrl`, then `POST`s the file bytes to the returned URL (Convex file storage).
+2. The browser calls `api.documents.createDocument({ storageId, title, filename })`. The mutation inserts the row with `status: "uploading"` and schedules `internal.ingest.ingestDocument`.
+3. `ingestDocument` (a `use node` action) reads the bytes back from storage, decrypts the **owner's embedding** key, parses (`unpdf` for PDF — page numbers kept; TXT/MD are one page), chunks to ~500 tokens (`TARGET_CHARS = 2000`, hard cap 4000, never across a page), embeds in batches of 96 with `dimensions: 1536` sent explicitly, then `storeChunks` inserts the `chunks` rows and flips the document to `ready` with `pageCount` and `chunkCount`.
+4. Any failure → `markFailed` sets `status: "error"` with the error message (first 300 characters) shown on the Documents page. The row stays until the owner deletes it; chunks are only inserted on success, so a failure never leaves a half-searchable document.
 
 ### Retrieve + answer
 
-1. `POST /api/chat` embeds the question, runs both arms under the caller's RLS and `status = 'ready'`, fuses with RRF.
-2. With `JINA_API_KEY`: the fused top 20 are reranked, the best 5 are kept. Without it: the fused top 5, and no rerank call is made at all.
-3. The system prompt says: answer **only** from the numbered passages, cite `[n]`, and say plainly when they don't contain the answer. The last 10 turns of the conversation are included as history; `temperature 0.2`.
-4. The user message is saved before the model is called. If the model call fails, an `error` SSE event is emitted carrying only the exception class, the detail is logged, and **no assistant row is written**.
+1. `POST /chat/stream` resolves the bearer token to the signed-in user (`authComponent.safeGetAuthUser`), loads the caller's **chat** settings, and answers `400` before streaming if no chat key is saved.
+2. `internal.search.hybridSearch` embeds the question with the **caller's embedding** key, then runs both arms **per accessible document** (owned ∪ shared, `status = "ready"`): one `vectorSearch` and one text search each, 50 candidates per arm per document, fused with RRF.
+3. With `JINA_API_KEY`: the fused top 20 are reranked and the best 5 kept. Without it: the fused top 5, and no rerank call is made at all.
+4. The system prompt says: answer **only** from the numbered passages, cite `[n]`, and say plainly when they don't contain the answer. The whole conversation so far is included as history; `temperature 0.2`.
+5. Events: `citations` (the resolved passages, before any text), then `token` per delta, then `done` with the `conversationId`. `storeTurn` writes the user row and the assistant row (with the citations the answer actually used) only after the stream completes. On any failure an `error` event is sent and **no rows are written**.
 
 ### Data model
 
-<img src="docs/schema.png" alt="Entity-relationship diagram: documents, chunks (embedding vector(1536), generated tsv), document_access (owner/viewer), conversations, messages, plus auth.users and the storage.objects bucket" width="100%">
-
-*`supabase/migrations/0001_schema.sql`. `access_role` is an enum; `chunks.tsv` is a generated column; all foreign keys cascade on delete. Storage policies (in `0002_storage.sql`) are prefix-based, not row-based.*
+`web/convex/schema.ts` — six tables: `users` (profile keyed by the Better Auth user id, plus two encrypted provider configs: chat `aiProvider` / `aiBaseUrl` / `aiChatModel` / `encryptedApiKey`, embeddings `embedProvider` / `embedBaseUrl` / `embedModel` / `encryptedEmbedApiKey`), `documents`, `documentAccess` (`role: "viewer"`; the owner is `documents.ownerId`), `chunks` (with `search_text` and `by_embedding` indexes, both filtered by `documentId`), `conversations`, `messages` (citations stored as an array on the assistant row). Better Auth's own tables (sessions, accounts, verification tokens) live in the component and are not listed here.
 
 ---
 
-## 🔒 Why RLS instead of app-code checks
+## 🔒 How access is enforced
 
-The usual way to build this is a `WHERE owner_id = current_user` clause in every query, plus a helper like `assert_can_read(doc_id)` called before each handler. That works until someone adds a query and forgets the clause — and nothing tells you.
+Convex has **no row-level security**. There is no policy a query must satisfy, no role a connection can be switched to, and nothing in the database that would reject a query for reaching into another user's rows. So access is enforced in code, in one place:
 
-Pane moves the rule into the database, where every query has to pass it:
+Sign-in is Better Auth (`@convex-dev/better-auth`) with Google as the only provider — no email or password. The browser calls `/api/auth/*` **on the web app**; `web/src/app/api/auth/[...all]/route.ts` exports the `handler` from `convexBetterAuthNextJs` (`src/lib/auth-server.ts`), which forwards to the Convex deployment, where `authComponent.registerRoutesLazy(http, createAuth, { cors: true, trustedOrigins: [env.SITE_URL] })` mounts the real routes and accepts only `SITE_URL`. The app's `users` profile row is created by Better Auth's `databaseHooks.user.create.after` hook → `internal.users.createProfile`, so it exists before any app call. `requireUser` resolves the Better Auth user with `authComponent.safeGetAuthUser(ctx)` and looks up `users.userId`.
 
-```sql
-create policy chunks_select on public.chunks for select
-  to authenticated using (public.has_access(document_id));
-```
+**`web/convex/access.ts`** — three functions, and that is the whole mechanism:
 
-**How the API cooperates** (`api/app/db.py`, `api/app/auth.py`):
+| Function | Throws unless | Returns |
+|---|---|---|
+| `requireUser(ctx)` | a session is present **and** a `users` row exists for it (`"Profile missing; sign out and in again"` otherwise) | the caller's `users` id |
+| `requireAccess(ctx, documentId)` | the caller is signed in **and** is the owner or a `viewer` of `documentId` | `{ userId, role }` |
+| `requireOwner(ctx, documentId)` | the caller **owns** `documentId` | the owner's id |
 
-```python
-cur.execute("set local role authenticated")
-cur.execute("select set_config('request.jwt.claims', %s, true)", (db_claims(user),))
-```
+A stranger gets the same `"Not found"` error as a missing document — existence is not disclosed.
 
-- **The token is the only trusted input.** `get_current_user` verifies the JWT signature against the project's JWKS (key chosen by `kid`, cached 10 minutes), and requires `iss == <supabase_url>/auth/v1`, `aud == "authenticated"`, and a valid `exp`. Anything else is a `401` — including the anon key used as a bearer (asserted in `e2e.py`).
-- **Every query is impersonated.** `user_conn` opens a transaction, switches to `role authenticated` and installs the caller's claims as `request.jwt.claims`, so `auth.uid()` inside every policy is the caller. `SET LOCAL` is scoped to the transaction: the connection can never be left impersonating someone.
-- **No app-level ownership filter exists to forget.** Look at `search.py`: the vector and keyword arms join `chunks` to `documents` and filter on `status = 'ready'` only. The comment at the top of the file is the design: *"Postgres RLS removes any chunk the caller cannot read BEFORE ranking."* The model is therefore never shown a document the caller can't read, and so cannot cite one.
-- **Denials are not "zero rows" where they must not be.** A viewer trying to insert a `chunks` row, or a stranger granting themselves access, hits `InsufficientPrivilege` — the `with check` clauses reject the write outright. `check_rls.py` asserts that this raises, not that it silently does nothing.
-- **The service-role key is deliberately narrow.** `security.py` uses it for exactly four things: `storage_download`, `storage_delete`, `storage_signed_url`, and `emails_by_id` / `user_id_by_email` (Auth admin lookups). Its module docstring: *"Only for Storage and user lookup — never for rows."* Every function in `documents.py`, `chat.py` and `search.py` that touches a table goes through `user_conn`.
+These messages are thrown as `ConvexError`, not `Error`: Convex delivers a `ConvexError`'s payload on `error.data` verbatim, while a plain `Error` reaches the browser wrapped in a dump with the function path, request id and a server stack trace. The client reads it through `errorMessage(err, fallback)` (`src/lib/errors.ts`) — every toast and inline error uses that helper. A new user-facing throw must use `ConvexError`, or the user sees the dump.
 
-**Who sees what** — every policy, both ways:
+**Every public function that touches a document row calls one of them first.** `grep -rn 'requireAccess\|requireOwner\|requireUser' web/convex --exclude-dir=_generated` lists the callers:
 
-<img src="docs/rls-matrix.png" alt="RLS matrix: rows are documents, chunks, document_access, conversations, messages and storage.objects; columns are owner, viewer and stranger; each cell states the permitted or denied operation" width="100%">
+| File | Function | Gate |
+|---|---|---|
+| `documents.ts` | `listDocuments` | `requireUser` — then reads `by_owner` and `by_user` for that id only |
+| | `getDocument`, `listShares`, `getStorageUrl`, `listChunks` | `requireAccess` |
+| | `generateUploadUrl`, `createDocument` | `requireUser` — `ownerId` is set to the caller, never taken from args |
+| | `deleteDocument`, `share`, `unshare` | `requireOwner` |
+| `conversations.ts` | `createConversation`, `listConversations` | `requireUser` — `ownerId` from the session, list filtered by it |
+| | `listMessages`, `deleteConversation` | `requireUser`, then `ownedConversation` checks `conversation.ownerId === userId` |
+| `users.ts` | `listUsers` | `requireUser` |
+| `search.ts` | `accessibleIds` (internal) | takes a `userId` resolved on the server; returns only documents that user owns or holds a grant for |
 
-*Every cell is backed by a named assertion in `scripts/check_rls.py`. Note the deliberate asymmetry: a viewer's `UPDATE`/`DELETE` on `documents` matches zero rows (RLS `using` clause), while a viewer's `INSERT` into `chunks` raises (RLS `with check`). Both leave the owner's data untouched.*
+The internal functions (`internal.*`) are not callable from the browser. The HTTP action resolves the user from the bearer token and passes that id down; nothing it calls accepts a user id from the request body.
 
-Two things RLS does **not** cover, and the API handles explicitly: the storage-path prefix check on ingest (`403` if the path isn't under `documents/<caller id>/`) and the owner check on share/unshare (`403`). Both are asserted in `e2e.py`.
+**What this is weaker than.** The previous version of Pane ran every query as the caller under Postgres row-level security (branch `supabase-version`, README there). There, forgetting an `owner_id` filter was harmless — the database dropped the rows anyway. Here, a new query that forgets `requireAccess` is **a bug that leaks data**, not a blocked query. Nothing in Convex will catch it. The guard is convention plus review, and the list above is the audit: a function that reads `documents`, `chunks`, `documentAccess` or `messages` without one of those calls is wrong.
+
+**What is tested.** `web/convex/test/access.test.ts` swaps `authComponent.safeGetAuthUser` for a setter and runs the helper against an in-memory table: a signed-in user resolves their profile row, a user with no profile row throws, owner → `"owner"`, grant holder → `"viewer"`, stranger → throws `"Not found"`, missing document → throws, signed out → throws `"Not signed in"`, viewer on `requireOwner` → throws `"Forbidden"`. It covers the helper, not every caller — see [Verified behaviour](#-verified-behaviour) for what is and is not checked.
+
+**Who sees what** — every operation, both ways, as the code above makes it:
+
+| Operation | Owner | Viewer | Stranger (signed in) | Signed out |
+|---|---|---|---|---|
+| List documents | own + shared | own + shared | own + shared (never others') | error |
+| Read document, chunks, file URL | yes | yes | `"Not found"` | `"Not signed in"` |
+| Search / ask | own + shared | own + shared | own + shared | `401` |
+| Upload | yes (becomes owner) | yes | yes | error |
+| Share, unshare, delete | yes | `"Forbidden"` | `"Not found"` | `"Not signed in"` |
+| Read a conversation | own only | — | — | error |
+
+*The model is only ever shown passages from documents the caller can read, so it cannot cite one they cannot.*
 
 ---
 
 ## 🖼 Screens
 
-The three public pages are real screenshots of the live deployment. The signed-in screens could not be captured — see the note under the wireframe.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/signin-dark.png">
-  <img src="docs/signin-light.png" alt="Pane sign-in page: a centred card with email and password fields and a Sign in button" width="100%">
-</picture>
-
-*Sign-in — email + password, Supabase Auth.*
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/signup-dark.png">
-  <img src="docs/signup-light.png" alt="Pane sign-up page: a centred card with email, password and confirm-password fields" width="100%">
-</picture>
-
-*Sign-up — public; users can also be created in the Supabase dashboard.*
+The landing page above is a real screenshot of the deployment. The sign-in screen is a **single "Continue with Google" button** on a centred card — no email or password fields, and no screenshot of it yet.
 
 <img src="docs/chat-wireframe.png" alt="Wireframe of the signed-in chat screen: conversation sidebar, the user's question, a streamed answer with inline citation chips, the citation list, a hover preview of the cited passage, the source viewer and the question box" width="100%">
 
-*The chat screen, **drawn as a wireframe from the components in `web/src`** — not a screenshot. Everything in it is taken verbatim from `app/(app)/chat/page.tsx`, `components/pane/answer.tsx` and `app/(app)/c/[id]/page.tsx`: the "Ask your documents…" box, the conversation list, inline `[n]` chips, the HoverCard passage preview, the source viewer at `/c/<doc>?chunk=<id>` and the "Sign out" control.*
+*The chat screen, **drawn as a wireframe from the components in `web/src`** — not a screenshot. Everything in it is taken verbatim from `app/(app)/chat/page.tsx`, `components/pane/answer.tsx` and `app/(app)/c/[id]/page.tsx`: the "Ask your documents…" box, the conversation list, inline `[n]` chips, the HoverCard passage preview and the source viewer at `/c/<doc>?chunk=<id>`.*
 
-> **Why a wireframe:** the hosted Supabase project that `.env` and `web/.env.local` point at no longer resolves (`NXDOMAIN` on the project host, confirmed through two public resolvers). Nothing can sign in against it — including the live deployment — so no authenticated screen could be captured honestly. The landing, sign-in and sign-up pages are static shells and still serve; the backend behind them is gone. Re-point at a live project with the two migrations applied and the signed-in screens will render as drawn.
+> **Two things in that image are out of date.** The footnote baked into the drawing says the hosted project no longer resolves — that was the reason no authenticated screenshot could be captured at the time, and it refers to the backend this version replaced. The drawing also shows "Sign out" in the sidebar and labels the SSE order `token → … → citations → done`; the current order is `citations` first, then tokens. The layout, routes and chip behaviour are unchanged.
 
 **Signed-in layout, in words** (from the components):
 
-- **Chat `/chat`** — left sidebar lists conversations (new, titled by the first question, deletable); main column streams the answer; each `[n]` becomes a chip; the bottom box is "Ask your documents…".
-- **Documents `/documents`** — upload (`accept=".pdf,.txt,.md"`, one file at a time), then a list with a status badge (`pending` / `processing` / `ready` / `failed`), page count, and owner-only **Share** and **Delete** actions. A `failed` row shows the stored reason inline.
-- **Share dialog** — "Share this document. Only people listed here can read it. They need a Pane account with that email." Add by email; each listed viewer has a remove button. Unknown email → the API answers `404` and the dialog shows the error.
+- **Sign-in `/signin`** — one button, "Continue with Google". A cancelled or expired flow shows a one-line error. Signed-in visitors to `/` or `/signin` are redirected to `/chat` (`src/proxy.ts`).
+- **Chat `/chat`** — left sidebar lists conversations (new, titled by the first question, deletable) and links to Documents and Settings; main column streams the answer; each `[n]` becomes a chip; the bottom box is "Ask your documents…". With no key saved, a banner links to Settings.
+- **Documents `/documents`** — upload (`accept=".pdf,.txt,.md"`, one file at a time), then a list with a status badge (`uploading` shown as *processing* / `ready` / `error` shown as *failed*), page count, chunk count, the caller's role, and owner-only **Share** and **Delete** actions. An `error` row shows the stored reason inline.
+- **Settings `/settings`** — two cards. **Chat provider**: OpenAI / OpenRouter / Kilo Gateway / Custom, base URL, API key (password field; never echoed back — "Key saved" or "No key yet"), chat model. **Embedding provider**: OpenAI / Jina AI / Custom, base URL, its own API key, embedding model (must produce 1536-d vectors).
+- **Share dialog** — "Only people listed here can read it. They need a Pane account with that email." Add by email; each listed viewer has a remove button. Unknown email → the mutation throws and the dialog shows the error.
 - **Source viewer `/c/[id]?chunk=<id>`** — every chunk of the document in order, grouped under "Page N" headings, with the cited chunk scrolled to the centre.
-- **Theme** — `next-themes` with `attribute="class"`, `defaultTheme="system"`; a toggle in the top bar.
+- **Theme** — `next-themes` with `attribute="class"`, `defaultTheme="system"`; a toggle in the header.
 
 ---
 
 ## 🚀 Install
 
-There is no Docker and no local Supabase stack. Everything runs against a hosted Supabase project.
+No Docker, no local database stack. The backend is a Convex deployment; the web app is Next.js.
 
-**Prerequisites:** Python `>=3.11,<3.14`, Node >= 20, [uv](https://docs.astral.sh/uv/), the [Supabase CLI](https://supabase.com/docs/guides/cli) (used only for `supabase db push`), and a hosted Supabase project.
+**Prerequisites:** Node >= 20.9 (Next.js 16's floor) and a Google account for the OAuth client in [Configure](#-configure).
 
 ```bash
 git clone https://github.com/AIB1TAL0S/pane.git
-cd pane
-uv sync --directory api                      # API + dev tools (pytest, ruff)
-cd web && npm install && cd ..
+cd pane/web
+npm install
+npx convex dev          # first run: creates a project + dev deployment,
+                        # pushes schema & functions, writes NEXT_PUBLIC_CONVEX_URL
+                        # to .env.local, then watches for changes
 ```
 
-Two env files, both from the examples:
-
-```bash
-cp .env.example .env                         # API: SUPABASE_URL, SUPABASE_DB_URL, SUPABASE_SERVICE_ROLE_KEY,
-                                             #      OPENAI_API_KEY, OPENAI_BASE_URL, EMBEDDING_MODEL, EMBEDDING_DIMENSIONS,
-                                             #      CHAT_MODEL, JINA_API_KEY, JINA_RERANK_MODEL, CORS_ORIGINS, CORS_ORIGIN_REGEX
-cp web/.env.example web/.env.local           # Web: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY
-```
-
-`SUPABASE_DB_URL` is the project's Postgres connection string (**pooler, port 5432 — not 6543**: `SET LOCAL` needs a real session). `JINA_API_KEY` is optional: without it retrieval is hybrid-only and skips reranking.
-
-Apply the schema to the hosted project once:
-
-```bash
-supabase db push
-```
-
-Sign-up is public (`/signup`), or create users in the Supabase dashboard.
+`npx convex dev` needs to be running (or re-run with `--once`) for the app to work against the dev deployment. Leave it running in one terminal.
 
 ### Run
 
 ```bash
-uv run --directory api uvicorn app.main:app --host 0.0.0.0 --port 8000   # API
-cd web && npm run dev                                                    # Web on :3000
+npm run dev              # web on http://localhost:3000 (from web/)
 ```
 
-The web app reads the API address from `NEXT_PUBLIC_API_URL` with **no default** (`web/src/lib/api/client.ts`), so local runs need it set — add `NEXT_PUBLIC_API_URL=http://localhost:8000` to `web/.env.local` alongside the two Supabase keys.
+The web app needs two variables in `web/.env.local`: `NEXT_PUBLIC_CONVEX_URL` (written by `npx convex dev`) and `NEXT_PUBLIC_CONVEX_SITE_URL` (the same deployment's `.convex.site` URL — see [Configure](#-configure)). No auth or AI variable lives on the web app: auth is served by the Convex deployment, and every AI key is a per-user setting in the database. Sign-in will redirect to Google and land back on `/chat`.
 
 ---
 
 ## ⚙️ Configure
 
-### Environment variables
+Environment variables live in **two places**, and they do not overlap.
 
-**API (`.env`)** — every field of `Settings` in `api/app/config.py`:
+### Web app — `web/.env.local` locally, Vercel project settings in production
 
-| Variable | Default | Purpose |
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_CONVEX_URL` | The deployment's API URL (`https://<deployment>.convex.cloud`). Written by `npx convex dev`; set by hand on Vercel. |
+| `NEXT_PUBLIC_CONVEX_SITE_URL` | The deployment's HTTP URL (`https://<deployment>.convex.site`). Used by `src/app/(app)/chat/page.tsx` to call `/chat/stream`, and by `convexBetterAuthNextJs` (`src/lib/auth-server.ts`) to forward `/api/auth/*` requests to the deployment. |
+
+Both are read at build time on Vercel — redeploy after changing them.
+
+### Convex deployment — `npx convex env set NAME value` (add `--prod` for production)
+
+Declared in `web/convex/convex.config.ts`. **Nothing AI-related is here** — chat and embedding providers, models and keys are per-user rows in `users`, set in Settings and never env vars.
+
+| Variable | Required | Purpose |
 |---|---|---|
-| `SUPABASE_URL` | — | Project URL. Also the JWT issuer base (`<url>/auth/v1`) and the JWKS location. |
-| `SUPABASE_DB_URL` | — | Postgres session connection string (pooler port 5432). |
-| `SUPABASE_SERVICE_ROLE_KEY` | — | Storage download/delete/signed-URL and Auth admin user lookup. Never used for table rows. |
-| `OPENAI_API_KEY` | — | Provider key. Any OpenAI-compatible endpoint. |
-| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Point at any compatible gateway, or at `scripts/stub_llm.py` for a provider-free run. |
-| `EMBEDDING_MODEL` | `text-embedding-3-small` | Must produce `EMBEDDING_DIMENSIONS` dims or ingest fails with `DocumentError`. |
-| `EMBEDDING_DIMENSIONS` | `1536` | Must match `vector(1536)` in the migration. |
-| `CHAT_MODEL` | `gpt-4o-mini` | Answers from the 5 passages only. |
-| `JINA_API_KEY` | *(empty)* | Absent → fused top 5, no rerank call. |
-| `JINA_RERANK_MODEL` | `jina-reranker-v2-base-multilingual` | |
-| `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated fixed origins. |
-| `CORS_ORIGIN_REGEX` | *(empty)* | For origins a fixed list can't name. |
+| `BETTER_AUTH_SECRET` | yes | Signs Better Auth sessions. Generate: `openssl rand -base64 32`. |
+| `SITE_URL` | yes | The web app's public origin (`http://localhost:3000` in dev, the Vercel URL in production). Better Auth's `baseURL`, the only entry in `trustedOrigins`, **and** the `Access-Control-Allow-Origin` for `/chat/stream`. One value serves both roles. |
+| `AUTH_GOOGLE_CLIENT_ID` | yes | Google OAuth client (`socialProviders.google` — the only sign-in method). |
+| `AUTH_GOOGLE_CLIENT_SECRET` | yes | |
+| `KEY_ENCRYPTION_SECRET` | yes | Derives the AES-256-GCM key for users' chat **and** embedding keys. Generate: `openssl rand -base64 32`. Losing it makes every saved key undecryptable; leaking it makes them recoverable. |
+| `JINA_API_KEY` | no | Absent → fused top 5, no rerank call. |
 
-**Web (`web/.env.local`)** — `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (from `web/.env.example`), and `NEXT_PUBLIC_API_URL` when deployed.
+### Google OAuth client
 
-### Retrieval constants (`api/app/search.py`)
+1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an OAuth client of type **Web application**.
+2. Authorized redirect URI: **the web app's origin** plus `/api/auth/callback/google` — not the Convex site. Better Auth's `baseURL` is `SITE_URL`, so Google returns to the Next.js app's `/api/auth/*` route, which forwards to the Convex deployment. Use the same value you set for `SITE_URL`:
+   ```
+   http://localhost:3000/api/auth/callback/google
+   https://pane-web-gold.vercel.app/api/auth/callback/google
+   ```
+   Add one entry per environment (dev and production).
+3. Configure the consent screen. In **Testing** mode only addresses you add as test users can sign in (up to 100) — add your own.
 
-`RRF_K = 60` · `CANDIDATES = 50` per arm · `RERANK_IN = 20` · `KEEP = 5`. History window: the last 10 messages (`chat.py`).
+Then, per deployment (dev and prod each):
 
-### Deploy (Vercel)
-
-One GitHub repository, two Vercel projects — the API and web app have different runtimes, so they cannot share one deployment.
-
-| Project | Root directory | Framework | Runtime |
-| --- | --- | --- | --- |
-| `pane-web` | `web/` | Next.js | Node |
-| `pane-api` | `api/` | FastAPI (entrypoint `app/main.py`) | Python 3.12 |
-
-Both projects connect to the same repository and deploy on push to `main`. Create them from the Vercel dashboard (Add New → Project → select the repo, set Root Directory), or with the CLI. `api/vercel.json` sets the function's maximum duration (60 s) and keeps tests out of the bundle.
-
-#### Environment variables on Vercel
-
-`pane-api` — every key in `.env.example`. Leave `CORS_ORIGINS` empty and set `CORS_ORIGIN_REGEX` to `https://.*\.vercel\.app`: every preview deployment gets a new host, which a fixed list cannot name.
-
-`pane-web` — the two `NEXT_PUBLIC_SUPABASE_*` keys from `web/.env.example`, plus:
-
-```
-NEXT_PUBLIC_API_URL=https://pane-api-three.vercel.app
+```bash
+npx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
+npx convex env set AUTH_GOOGLE_CLIENT_ID <client id from Google>        # from the OAuth client created above
+npx convex env set AUTH_GOOGLE_CLIENT_SECRET                            # omit the value → prompted; keeps it out of shell history
+npx convex env set SITE_URL http://localhost:3000                       # the Vercel URL for --prod
+npx convex env set KEY_ENCRYPTION_SECRET "$(openssl rand -base64 32)"
+# npx convex env set JINA_API_KEY                                      # optional
 ```
 
-`NEXT_PUBLIC_*` values are inlined at build time, so the web app is rebuilt whenever this changes. A preview deployment of the web app has no matching API preview to call, so it uses the API's production URL too.
+`BETTER_AUTH_SECRET` and `KEY_ENCRYPTION_SECRET` are the two you generate; the two `AUTH_GOOGLE_*` values come from the Google client. Add `--prod` to every line to set them on the production deployment instead.
+
+### Retrieval constants (`web/convex/search.ts`)
+
+`CANDIDATES = 50` per arm **per document** · `RERANK_IN = 20` · `KEEP = 5` · `RRF_K = 60` (`lib/rrf.ts`). History: the whole conversation (`lib/ai.ts` `buildMessages`).
+
+### Deploy
+
+| Where | What |
+|---|---|
+| **Convex** (prod) | `cd web && npx convex deploy` — typechecks, pushes functions + schema + indexes to the project's production deployment. Then set the same six variables there with `npx convex env set NAME value --prod`, with `SITE_URL` = the Vercel URL. |
+| **Vercel** | One project, root directory `web/`, framework Next.js. Set `NEXT_PUBLIC_CONVEX_URL` and `NEXT_PUBLIC_CONVEX_SITE_URL` to the **production** deployment's URLs (`.convex.cloud` and `.convex.site`). Deploys on push to `main`. |
+
+There is no API project to deploy — `web/convex/` ships with `npx convex deploy`, not with Vercel.
 
 #### Deployment protection
 
-New projects enable Vercel Authentication, which makes every production URL answer with a login page instead of the app. On **both** projects set Settings → Deployment Protection → Vercel Authentication → Protection → `Preview` only. With the default `All except custom domains`, the browser gets a `200` whose body is Vercel's "Protected by Vercel Authentication" text, so a status check alone will not catch it.
-
-Only the project's domain alias is the public address:
+New Vercel projects enable Vercel Authentication, which makes every production URL answer with a login page instead of the app. Set Settings → Deployment Protection → Vercel Authentication → Protection → `Preview` only. With the default, the browser gets a `200` whose body is Vercel's "Protected by Vercel Authentication" text, so a status check alone will not catch it.
 
 | Project | Public URL |
-| --- | --- |
+|---|---|
 | `pane-web` | https://pane-web-gold.vercel.app |
-| `pane-api` | https://pane-api-three.vercel.app |
-
-#### After the first deploy
-
-In Supabase → Authentication → URL Configuration, add the web app's public URL as Site URL and to Redirect URLs.
 
 ---
 
 ## 📄 Documents
 
-PDF, TXT and Markdown. Anything else is rejected at ingest and shown as a `failed` row with a user-visible reason; the uploaded file is removed. A failure never leaves a half-processed document.
+PDF, TXT and Markdown. Anything else is rejected at ingest and shown as an `error` row with a user-visible reason.
 
 | Status | Meaning |
 |---|---|
-| `pending` | Schema default; the API never leaves a row here (it inserts `processing`). |
-| `processing` | Inserted; parse → chunk → embed → insert chunks is running **inside the request**. |
-| `ready` | Searchable. `page_count` and `chunk_count` are set. |
-| `failed` | Not searchable. `error` holds a user-safe message; the file is already gone. The row can be deleted from the Documents page. |
+| `uploading` | Inserted by `createDocument`; `internal.ingest.ingestDocument` is scheduled (runs as a Convex action, outside any request). Shown as *processing* in the list. |
+| `ready` | Searchable. `pageCount` and `chunkCount` are set. |
+| `error` | Not searchable. `error` holds the message (≤ 300 chars). The file stays in storage until the owner deletes the row; no chunks were written. |
 
 ---
 
 ## 🧪 Verified behaviour
 
-Three layers, all runnable from the repo. Counts below are **re-counted from the scripts**: `check_rls.py` has 19 `check(` + 4 `denied(` call sites = **23 assertions** at runtime (the earlier README said 21); `e2e.py` has 36 `check(` sites, one inside a 3-document ingest loop = **38 assertions**; `pytest` collects **24 unit tests**.
-
-```bash
-set -a; . ./.env; . ./web/.env.local; set +a
-export SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY"
-
-uv run --directory api pytest                                   # 24 unit tests — no network
-uv run --directory api python ../scripts/check_rls.py           # 23 RLS checks, every policy both ways
-uv run --directory api python ../scripts/check_llm.py           # provider: 1 embedding + 1 chat call, names a rejected key
-PANE_API_URL=http://127.0.0.1:8000 uv run --directory api python ../scripts/e2e.py   # 38 end-to-end checks
-```
-
-Both scripts run against the hosted project and use their own accounts (`e2e-*`, `rls-*`), so they never touch documents or conversations created in the browser.
-
-`/api/health` only proves the process is up. A rejected key surfaces as a bare 500 on the first chat or upload, so run `check_llm.py` after changing any provider setting. It reads the same settings as the API (`OPENAI_API_KEY` etc.) and never prints the key.
-
-To run `e2e.py` without an LLM provider, start the stub and point the API at it:
-
-```bash
-uv run python scripts/stub_llm.py                                       # OpenAI-compatible stub on :9099
-OPENAI_BASE_URL=http://127.0.0.1:9099/v1 OPENAI_API_KEY=stub \
-  uv run --directory api uvicorn app.main:app --port 8001
-PANE_API_URL=http://127.0.0.1:8001 uv run --directory api python ../scripts/e2e.py
-```
-
-### Unit — `api/tests` (24, `uv run --directory api pytest`)
+**Unit tests — `cd web && npm test`** → vitest, **56 tests**, no network, in `web/convex/test/`:
 
 | File | Tests | Covers |
 |---|---|---|
-| `test_chat.py` | 4 | `parse_citations` (order, distinct, `[0]`/`[abc]` ignored, out-of-range kept for later filtering); `build_messages` puts history before the question and names passage `[1] (Doc A, page 4)`. |
-| `test_ingest.py` | 8 | Paragraph packing to `TARGET_CHARS`; never crosses pages, keeps page numbers; empty pages skipped; long paragraph split on sentences under `HARD_CAP_CHARS`; no-punctuation hard-cut loses nothing; Markdown is one page; `parse_upload` rejects 5 unsupported names (case-insensitive `.pdfx`, extensionless, double extension) and accepts `.TXT`/`.MD`/`.PDF`. |
-| `test_search.py` | 5 | RRF prefers items in both lists; `k=60` matches `2/61`; empty input; rerank without a key is passthrough; rerank honours provider order and sends `Bearer` + `top_n`. |
-| `test_security.py` | 7 | `storage_delete` deletes the object; a missing object (HTTP 404, **or 400 with a `NoSuchKey`/`404` body** — what Supabase Storage actually returns) is not an error; 400/403/500 still raise. |
+| `access.test.ts` | 11 | `requireUser` (swaps `safeGetAuthUser`), `requireAccess`, `requireOwner`, `roleOn` against an in-memory table: signed-in user resolves their profile, no profile row throws, owner, viewer, stranger, missing document, signed out. |
+| `ai.test.ts` | 11 | `embedTexts` batches, restores order from `index`, omits `dimensions` when not requested and sends it when set — including 1536, since a provider's default may differ; surfaces the provider's error message; `chatStream` parses SSE across chunk boundaries and stops at `[DONE]`, posts `stream: true` + bearer; `parseCitations`; `buildMessages` puts history before the question and names passage `[1] (Doc A, page 3)`; `rerank` is identity without a key, honours provider order. |
+| `http.test.ts` | 10 | SSE framing (`event:` / `data:` lines), JSON error responses, bearer parsing. |
+| `rrf.test.ts` | 8 | `rrf` prefers items in both lists, `k = 60` matches `2/61`; `fuse` orders best first, ties by id, vector-only when the keyword arm is empty. |
+| `chunking.test.ts` | 6 | Paragraph packing to `TARGET_CHARS`; never crosses pages; empty pages skipped; long paragraph split on sentences under `HARD_CAP_CHARS`; no-punctuation hard-cut loses nothing. |
+| `crypto.test.ts` | 5 | Round-trip; fresh IV per encryption; wrong secret and tampered ciphertext both throw; malformed tokens rejected. |
+| `pdf.test.ts` | 5 | `parseUpload` extracts text from a real one-page PDF (built in the test), matches `.pdf` case-insensitively, one page for `.txt`/`.md` with bad UTF-8 replaced, throws on unsupported types. |
 
-### RLS — `scripts/check_rls.py` (23)
+**What is gone, and what replaced it.** The previous version (branch `supabase-version`) had `scripts/check_rls.py` (23 assertions against live policies), `scripts/e2e.py` (38 checks over HTTP with three accounts) and `scripts/check_llm.py`, plus 24 pytest unit tests under `api/tests`. None of those exist on `main`: there is no database policy to check, no Python, and no end-to-end script. The unit tests above replaced pytest; **the end-to-end and RLS scripts were not replaced by an automated equivalent.** Cross-user behaviour is covered by the 11 `access.test.ts` cases on the helper and by the manual walkthrough below.
 
-Three users (`rls-alice`, `rls-bob`, `rls-carol`). Raw SQL runs exactly as `user_conn` does; the HTTP rows go through PostgREST with real bearer tokens.
+**Manual browser verification** — the list to run after changing anything in `access.ts`, `documents.ts`, `search.ts` or `http.ts` (three Google accounts, each with a chat key **and** an embedding key saved in Settings):
 
-| # | Check | Result |
-|---|---|---|
-| 1 | alice sees own doc | 1 row |
-| 2 | bob blocked before share | 0 rows |
-| 3 | carol cannot self-grant viewer | `InsufficientPrivilege` |
-| 4 | carol cannot self-grant owner | `InsufficientPrivilege` |
-| 5 | bob sees shared doc | 1 row |
-| 6 | bob sees shared chunks | 1 row |
-| 7 | carol blocked on chunks | 0 rows |
-| 8 | carol blocked on docs | 0 rows |
-| 9 | bob cannot delete alice's doc | row still present |
-| 10 | bob cannot flip status | still `ready` |
-| 11 | bob cannot remove alice's owner row | owner row still present |
-| 12 | bob cannot insert chunk into alice's doc | `InsufficientPrivilege` |
-| 13 | bob cannot insert doc owned by alice | `InsufficientPrivilege` |
-| 14 | owner can unshare | bob back to 0 rows |
-| 15 | owner can delete own doc | 0 rows |
-| 16 | HTTP alice lists docs | `200`, 1 |
-| 17 | HTTP bob lists docs | `200`, `[]` |
-| 18 | HTTP bob cannot read chunks | `200`, `[]` |
-| 19 | HTTP carol lists docs | `200`, `[]` |
-| 20 | HTTP bob delete is a no-op | `200`, doc still present |
-| 21 | HTTP bob cannot self-grant | `403` |
-
-### End-to-end — `scripts/e2e.py` (38)
-
-Three users ingest real one-page PDFs (generated by `mini_pdf`) and every cross-user path is probed over HTTP.
-
-| Scenario | Result |
-|---|---|
-| Ingest × 3 (Secret plan, Holiday party, Bob notes) | `201`, `ready`, 1 page, 1 chunk each |
-| alice lists docs / bob lists docs | 2 and 1, titles as uploaded |
-| bob asks about alice's private document | citations = `["Bob notes"]` only; answer does not contain the secret |
-| alice asks the same question | cites *Secret plan*; answer contains it; citation `page = 1` and the snippet contains it; `done` carries `conversation_id` |
-| Follow-up in the same conversation | same `conversation_id`; history is `user, assistant, user, assistant`; both assistant messages carry 1 citation; stored text equals the streamed answer |
-| bob reads alice's conversation | `404` |
-| non-owner shares / unknown email / owner shares | `403` / `404` / `204` |
-| bob after being shared with | lists 2 docs (`owner` + `viewer`); cites the shared doc; answer has the date |
-| viewer reads chunks / gets signed URL | `200` with the passage / signed URL issued |
-| stranger (carol) lists / signed URL / chunks / asks | `[]` / `404` / `[]` / no citations |
-| carol ingests alice's storage path | `403` |
-| viewer deletes shared doc / owner unshares / viewer after unshare | `404` / `204` / back to 1 doc, no chunks |
-| no token / garbage token / anon key as bearer | `401` × 3 |
-| owner deletes / after delete | `204` / 1 doc left |
+1. Sign in with Google → lands on `/chat`.
+2. Save a chat key and an embedding key in Settings → badges say "Key saved"; the form never shows either key again.
+3. Upload a PDF on Documents → row shows *processing*, then `ready` with a page count.
+4. Ask a question → the answer streams with `[n]` chips; a citation hover shows the passage.
+5. Click a citation → the source viewer opens scrolled to that chunk.
+6. Share the document by email with a second account → it appears in the viewer's Documents list as `viewer`; they can open it and ask about it.
+7. Ask the second account to open the first account's **unshared** document URL `/c/<id>` → "This document does not exist or you do not have access to it."
+8. A third account → the document is absent from the list, and a question about it returns no citation of it.
 
 ---
 
 ## ⚠️ Limitations & honest notes
 
-- **No job queue.** Ingest runs inside the `POST /api/documents` request. On Vercel the function is capped at `maxDuration: 60` (`api/vercel.json`); a large PDF that takes longer than that to parse and embed will be cut off.
-- **A `processing` row can get stuck.** If the API dies mid-ingest (deploy restart, timeout, crash), the `except` branch never runs and the row stays `processing` forever — nothing sweeps it. Re-uploading is the remedy; the stuck row has to be deleted by hand from the Documents page.
-- **Hosted LLM only.** `design.md` records the decision: embeddings and chat come from a hosted provider configured by env. Local Ollama is not built. The only provider-free path is `scripts/stub_llm.py`, which is deterministic and for pipeline tests only — it answers from the first passage and always cites `[1]`.
-- **Changing the embedding model requires re-embedding every chunk.** `chunks.embedding` is `vector(1536)`; `EMBEDDING_DIMENSIONS` must match, and vectors from a different model are not comparable with the ones already stored. There is no re-embed script.
-- **One Supabase project.** There is no local stack, no second environment, and the verification scripts create real `e2e-*` / `rls-*` accounts in whatever project `.env` points at. **At the time of writing the project this repo's env files point at does not resolve** (see *Screens*) — the deployment addresses below still serve the static pages, but sign-in cannot work until the env is pointed at a live project with both migrations applied.
-- **Reranking is untested against the live Jina API.** `test_search.py` exercises `rerank()` with a fake `httpx.post`; `e2e.py` runs with the stub, which does not rerank. The HTTP call, header and `top_n` are asserted; a real response was not.
-- **`check_llm.py` and `check_rls.py` were not re-run for this README** — they need the hosted project. The counts above come from reading the scripts; the 24 unit tests were run and pass.
-- **Search sees `ready` documents only**, including the caller's own. A document of yours that is still `processing` or `failed` cannot be cited.
-- **History window is the last 10 messages**, so a long conversation loses its earliest turns as context.
-- **`e2e.py` leaves its `e2e-*` accounts behind.** It deletes its documents through the API and its conversations with a direct SQL delete, but the three auth users stay in the project (the script's own docstring still says conversations have no delete route; `DELETE /api/conversations/{cid}` and the sidebar's delete button do exist).
-- **Signed URLs last 600 seconds** (`storage_signed_url`, default). A viewer who keeps the tab open longer than that must reopen the document.
-- **Share recipient lookup pages `auth/v1/admin/users` at 1000 per page** (`emails_by_id`, `user_id_by_email`). Fine for a demo; it is a linear scan, not a query.
-- **`web/README.md` and `docs/plan.md` are historical.** `plan.md` describes `document_access` insert as "only `user_id = auth.uid()`" — the shipped policy is stricter: only the document's **owner** may insert or delete access rows (see the migration comment).
-- **Deployment protection is a manual step.** If it is left at the default, the public URLs answer `200` with Vercel's login text; `/api/health` is not exempt.
+- **Access is enforced in code, not by the database.** No row-level security exists on Convex. A new query that forgets `requireAccess` leaks data silently; the test suite checks the helper, not every caller. See [How access is enforced](#-how-access-is-enforced).
+- **No automated end-to-end check.** The old `e2e.py` / `check_rls.py` are gone and nothing scripted replaced them. The manual walkthrough above is the only cross-user verification.
+- **A viewer uses their own embedding key to embed the question.** `search.ts` `hybridSearch` loads the **caller's** settings (`ingestStore.ownerSettings({ ownerId: userId })`), decrypts the caller's `encryptedEmbedApiKey` and embeds the query with it. A viewer therefore needs their own embedding key saved, and their embedding model must produce 1536-d vectors comparable with the owner's — if the owner embedded with `text-embedding-3-small` and the viewer's model is a different one, vector matches on the shared document degrade. The owner's key is never decrypted for a viewer's request.
+- **Jina embeddings: `jina-embeddings-v4` with `dimensions=1536`.** Pane always sends `dimensions: 1536` explicitly because Jina v4's default is 2048 (`EMBEDDING_DIMENSIONS` in `lib/ai.ts`). A custom embedding provider must also produce 1536-d vectors, or the `by_embedding` index rejects them.
+- **Search cost scales with the number of accessible documents.** Both the vector and the text index filter on `documentId`, so each query runs N `vectorSearch` calls and N text-search queries, where N = documents the caller owns or holds a grant for (ready only). 50 documents → 100 index probes before fusion. Fine for a personal corpus; not for thousands.
+- **Key encryption is only as strong as `KEY_ENCRYPTION_SECRET`.** AES-GCM, key derived with PBKDF2 (100k iterations, SHA-256) from that one deployment-wide secret, salt = sha256(secret). Anyone with the secret and the database can recover every saved key (chat and embedding); changing the secret makes every saved key undecryptable (users must re-enter).
+- **No rate limiting** on `/chat/stream`, uploads or sign-in. Anyone with a Google account in the consent screen's test users can spend their own provider quota without limit — but only their own.
+- **`BETTER_AUTH_SECRET` rotates every session.** Changing it signs every user out; it does not touch saved AI keys (those depend on `KEY_ENCRYPTION_SECRET`). Add it to the same secret store as the others — it is as sensitive as a session cookie signing key.
+- **Google consent in Testing mode** caps sign-in at 100 test users until the app is verified. The redirect URI Google must list is `${SITE_URL}/api/auth/callback/google` — the web app, not the Convex site.
+- **Convex free-tier limits apply** — action duration, storage, bandwidth. A very large PDF may exceed the action time limit and end as `error`.
+- **An `uploading` row can get stuck** if the scheduled action never runs (deployment paused, function error before `markFailed`). Nothing sweeps it; delete and re-upload.
+- **Hosted LLM only.** Embeddings and chat come from OpenAI-compatible endpoints the user configures — separately. Local Ollama is not built. The only provider-free path is the unit tests' fake `fetch`.
+- **Kilo Gateway serves chat only.** `https://ai-gateway.kilo.ai/api/v1` has no embedding model, which is why chat and embeddings are separate configs: pair it with OpenAI or Jina embeddings.
+- **Changing the embedding model requires re-embedding every chunk.** The index is 1536-d; vectors from a different model are not comparable with the ones already stored, even at the same width. There is no re-embed script.
+- **The whole conversation is sent as history** (`buildMessages`), so a long conversation grows the prompt without bound.
+- **Search sees `ready` documents only**, including the caller's own. A document still `uploading` or in `error` cannot be cited.
+- **Reranking is untested against the live Jina API.** `ai.test.ts` exercises `rerank()` with a fake `fetch`; the real call was not made.
+- **File URLs are Convex storage URLs, gated by `requireAccess` on the query that mints them.** Once minted, the URL itself is a bearer for the file for as long as Convex serves it; the gate is on minting, not on fetching.
+- **Deployment protection is a manual step.** If left at the default, the public URL answers `200` with Vercel's login text.
+- **No auth unit test.** The previous auth stack's `customJwt` provider test was removed and has no Better Auth equivalent; `auth.ts` and `auth.config.ts` are exercised only by the manual sign-in step above.
 
 ---
 
 ## 🛠 Repo layout
 
 ```tree
-api/
-├── app/
-│   ├── main.py            # FastAPI app, CORS from settings, /api/health
-│   ├── config.py          # Settings (pydantic-settings) — reads the repo-root .env
-│   ├── auth.py            # get_current_user: JWKS verify → AuthUser; db_claims
-│   ├── db.py              # user_conn: SET LOCAL ROLE authenticated + request.jwt.claims
-│   ├── security.py        # service-role helpers: Storage download/delete/sign, user lookup
-│   ├── ingest.py          # parse_upload, chunk_pages (~500 tokens), embed, DocumentError, mini_pdf
-│   ├── search.py          # vector + keyword arms, rrf(), rerank(); constants RRF_K/CANDIDATES/KEEP
-│   ├── chat.py            # build_messages, parse_citations, /api/chat SSE, conversations CRUD (list/create/messages/delete)
-│   ├── documents.py       # list/create/delete, share/unshare, chunks, signed URL
-│   └── schemas.py         # Pydantic request/response models
-├── tests/                 # 24 unit tests (no network)
-├── vercel.json            # maxDuration 60, excludes tests from the bundle
-└── pyproject.toml         # deps + dev group (pytest, ruff)
-web/
-├── src/app/
-│   ├── page.tsx           # landing
-│   ├── signin/ signup/    # public auth pages
-│   └── (app)/             # chat/, documents/, c/[id] (source viewer) behind the session
-├── src/components/pane/   # nav, conversation-list, answer (citation chips), share-dialog, theme-toggle
-└── src/lib/               # api/client.ts (typed Api client), supabase/ (browser + server), hooks
-scripts/
-├── e2e.py                 # 38 checks: 3 users, real PDFs, every cross-user path over HTTP
-├── check_rls.py           # 23 checks: raw SQL as the API connects + PostgREST with real tokens
-├── check_llm.py           # 1 embedding + 1 chat call; names a rejected key / missing model
-└── stub_llm.py            # OpenAI-compatible stub on :9099 (bag-of-words embeddings, cites [1])
-supabase/
-├── migrations/0001_schema.sql   # tables, enum, indexes, RLS policies, has_access/owns_document
-├── migrations/0002_storage.sql  # private bucket + owner-prefix policies
-└── config.toml                  # used only for `supabase db push`
+web/                            # the whole app
+├── convex/                     # backend — Convex functions (TypeScript)
+│   ├── convex.config.ts        # app definition: env vars the functions may read, the Better Auth component
+│   ├── auth.config.ts         # the token provider Convex verifies (Better Auth's issuer + JWKS) — used by the `convex` plugin
+│   ├── auth.ts                 # Better Auth on Convex: Google-only socialProviders, user-create hook → users.createProfile, getCurrentUser
+│   ├── access.ts               # requireUser (safeGetAuthUser → users.userId) · requireAccess · requireOwner — the one gate
+│   ├── schema.ts               # users, documents, documentAccess, chunks, conversations, messages
+│   ├── documents.ts            # list/get, generateUploadUrl, createDocument, delete, share/unshare, listShares, getStorageUrl, listChunks
+│   ├── ingest.ts               # ingestDocument ("use node"): parse → chunk → embed (owner's embedding key) → storeChunks
+│   ├── ingestStore.ts          # internal mutations/queries ingest composes (pending, ownerSettings, storeChunks, markFailed)
+│   ├── search.ts               # hybridSearch: accessibleIds → embed (caller's embedding key) → per-document vector + text arms → RRF → optional rerank
+│   ├── chat.ts                 # conversation/message steps the http action composes; toCitations, toMessages
+│   ├── http.ts                 # POST /chat/stream (SSE) + CORS preflight
+│   ├── conversations.ts        # create/list/delete conversations, listMessages (owner-only)
+│   ├── settings.ts             # setAiKey action: validates and encrypts both keys
+│   ├── users.ts                # createProfile (from Better Auth's hook), profileByUserId, listUsers, getAiSettings (hasKey + hasEmbedKey), applyAiKey
+│   ├── lib/
+│   │   ├── ai.ts               # embedTexts, chatStream, rerank, parseCitations, buildMessages, SYSTEM prompt
+│   │   ├── chunking.ts         # chunkPages (~500 tokens, never across a page)
+│   │   ├── crypto.ts           # AES-GCM encrypt/decrypt (PBKDF2 from KEY_ENCRYPTION_SECRET)
+│   │   ├── pdf.ts              # parseUpload: unpdf for PDF, one page for TXT/MD, reject others
+│   │   ├── rrf.ts              # rrf (k=60), fuse
+│   │   └── http.ts             # sse / json / readBearer helpers
+│   ├── _generated/             # api, dataModel, server — written by the Convex CLI (`npx convex dev`/`deploy`), never by hand
+│   └── test/                   # 56 vitest tests (no network)
+├── src/
+│   ├── proxy.ts                # Next.js proxy (replaces middleware.ts): isAuthenticated gate for /chat, /documents, /settings, /c/*; /api/auth/* stays public
+│   ├── app/
+│   │   ├── page.tsx            # landing (public)
+│   │   ├── signin/page.tsx     # Google-only sign-in
+│   │   ├── settings/page.tsx   # two cards: chat provider + embedding provider, keys never echoed
+│   │   ├── api/auth/[...all]/route.ts   # Better Auth `handler` from convexBetterAuthNextJs — the browser's /api/auth/* entry point, forwarded to the Convex site
+│   │   └── (app)/              # chat/, documents/, c/[id]/ (source viewer) behind the proxy
+│   ├── components/
+│   │   ├── pane/               # nav (NavTab, SignOut), conversation-list, answer (citation chips), share-dialog, theme-toggle
+│   │   ├── landing/            # hero-answer (static mock answer)
+│   │   └── ui/                 # shadcn primitives
+│   └── lib/
+│       ├── auth-client.ts      # createAuthClient + convexClient plugin — used by ConvexBetterAuthProvider; authClient.convex.token() feeds the chat stream
+│       ├── auth-server.ts      # convexBetterAuthNextJs → handler (route.ts), isAuthenticated (proxy.ts), getToken (AuthedApp)
+│       ├── errors.ts           # errorMessage(err, fallback): the user-facing message from a ConvexError's `data`, without the wrapper dump
+│       └── types.ts            # Citation, ChatMessage, ChatProvider, EmbedProvider, AiSettings
+├── package.json                # next 16.5.3, convex 1.52, @convex-dev/better-auth 0.13, better-auth 1.7, vitest
+└── vitest.config.mts
 docs/
-├── design.md  plan.md     # original design + implementation plan (historical)
-├── request-flow.svg/.png  # how it works — rsvg-convert -w 1600
-├── schema.svg/.png        # ER from 0001_schema.sql
-├── rls-matrix.svg/.png    # who sees what, cell per check_rls.py assertion
-├── chat-wireframe.svg/.png
-└── landing-*.png  signin-*.png  signup-*.png   # real screenshots, light + dark
+├── design.md  plan.md          # original design + implementation plan (describe the previous architecture)
+├── landing-{light,dark}.png    # landing page screenshots
+├── chat-wireframe.svg/.png     # the signed-in chat screen, drawn
+└── request-flow.*  schema.*  rls-matrix.*  signin-*  signup-*   # previous architecture — see note
 ```
+
+> The `docs/` images from the previous version are still in the repository. They show the FastAPI + Supabase request flow, schema and policies, and the email/password sign-in and sign-up pages. They are kept only so the `supabase-version` branch's README keeps rendering; this README does not use them.
 
 ### Images
 
 | File | How it was made |
 |---|---|
-| `landing-{light,dark}.png` · `signin-*` · `signup-*` | `agent-browser` screenshots of the live `pane-web-gold.vercel.app` at 1440 px with `set media light` / `dark` (the app follows the system theme via `next-themes`) |
-| `request-flow.png` · `schema.png` · `rls-matrix.png` · `chat-wireframe.png` | Hand-written SVG from the code and migrations, rasterised with `rsvg-convert -w 1600 docs/<name>.svg -o docs/<name>.png` |
+| `landing-{light,dark}.png` | `agent-browser` screenshots of the live landing page at 1440 px with `set media light` / `dark` (the app follows the system theme via `next-themes`) |
+| `chat-wireframe.png` | Hand-written SVG from the components, rasterised with `rsvg-convert -w 1600 docs/chat-wireframe.svg -o docs/chat-wireframe.png` |
 
 ---
 

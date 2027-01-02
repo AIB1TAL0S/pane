@@ -67,21 +67,6 @@
   color: var(--muted-foreground);
 }
 
-.landing-policy__label {
-  font-size: 0.875rem;
-  color: var(--muted-foreground);
-}
-
-.landing-code {
-  margin-top: 0.75rem;
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  line-height: 1.7;
-  color: var(--foreground);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .landing-link {
   color: var(--foreground);
   font-weight: 500;

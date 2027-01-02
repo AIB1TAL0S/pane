@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowUp, FileText, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { ArrowUp, FileText, PanelLeftClose, PanelLeftOpen, Plus, Settings } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { api } from "../../../../convex/_generated/api";
+import { authClient } from "@/lib/auth-client";
 import { Answer } from "@/components/pane/answer";
 import { ConversationList } from "@/components/pane/conversation-list";
 import { SignOut } from "@/components/pane/nav";
@@ -23,13 +25,10 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import {
-  ApiError,
-  type Conversation,
-  type Message as ChatMessage,
-} from "@/lib/api/client";
-import { useApi } from "@/lib/hooks";
+import type { ChatMessage } from "@/lib/types";
 import { cn } from "cn";
+import type { GenericId as Id } from "convex/values";
+import { useMutation, useQuery } from "convex/react";
 
 export default function ChatPage() {
   return (
@@ -40,103 +39,110 @@ export default function ChatPage() {
 }
 
 function Chat() {
-  const api = useApi();
   const router = useRouter();
   const search = useSearchParams();
   const activeId = search.get("c");
+  // The Convex access token from the Better Auth session (the same call the
+  // provider uses), sent as a Bearer to the deployment's http action.
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    authClient.convex.token({ fetchOptions: { throw: false } }).then((r) => setToken(r.data?.token ?? null));
+  }, []);
 
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const conversations = useQuery(api.conversations.listConversations) ?? [];
+  // A new conversation (no id yet) has no messages and needs no fetch.
+  const messages = useQuery(
+    api.conversations.listMessages,
+    activeId === null ? "skip" : { conversationId: activeId as Id<"conversations"> },
+  );
+  const settings = useQuery(api.users.getAiSettings);
+  const deleteConversation = useMutation(api.conversations.deleteConversation);
+
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState<string | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const abort = useRef<AbortController | null>(null);
 
-  const loadConversations = useCallback(
-    () => api?.conversations().then(setConversations, () => {}),
-    [api],
-  );
-
-  useEffect(() => {
-    void loadConversations();
-  }, [loadConversations]);
-
-  // `key` on the state: switching conversations must not show the previous one's messages.
-  const [loaded, setLoaded] = useState<{ id: string | null; messages: ChatMessage[] } | null>(null);
-  // A new conversation (no id yet) has no messages and needs no fetch.
-  const messages = activeId === null ? [] : loaded?.id === activeId ? loaded.messages : null;
-
-  useEffect(() => {
-    if (!api || !activeId) return;
-    let stale = false;
-    api.messages(activeId).then(
-      (m) => {
-        if (!stale) setLoaded({ id: activeId, messages: m });
-      },
-      () => {
-        if (!stale) setLoaded({ id: activeId, messages: [] });
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  }, [api, activeId]);
-
+  // While the answer streams, the user's question is only local: the backend
+  // persists it with the answer when the stream finishes.
+  const shown: ChatMessage[] =
+    pendingQuestion === null
+      ? (messages ?? [])
+      : [...(messages ?? []), { _id: "pending", role: "user", content: pendingQuestion, _creationTime: 0 }];
 
   const send = useCallback(async () => {
     const question = draft.trim();
-    if (!api || !question || busy) return;
+    if (!question || busy || token === null) return;
     setBusy(true);
     setDraft("");
     setStreaming("");
-    const base = messages ?? [];
-    setLoaded({
-      id: activeId,
-      messages: [
-        ...base,
-        { id: crypto.randomUUID(), role: "user", content: question, citations: null, created_at: new Date().toISOString() },
-      ],
-    });
+    setPendingQuestion(question);
     abort.current = new AbortController();
     try {
-      const gen = api.chat(question, activeId, abort.current.signal);
+      const res = await fetch(`${process.env.NEXT_PUBLIC_CONVEX_SITE_URL}/chat/stream`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ question, conversationId: activeId }),
+        cache: "no-store",
+        signal: abort.current.signal,
+      });
+      if (!res.ok || !res.body) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(typeof err.detail === "string" ? err.detail : res.statusText);
+      }
+
       let text = "";
-      while (true) {
-        const { value, done } = await gen.next();
-        if (done) {
-          setStreaming(null);
-          setLoaded((cur) => ({
-            id: activeId,
-            messages: [
-              ...(cur?.id === activeId ? cur.messages : []),
-              { id: crypto.randomUUID(), role: "assistant", content: text, citations: value.citations, created_at: new Date().toISOString() },
-            ],
-          }));
-          if (value.conversationId !== activeId) router.replace(`/chat?c=${value.conversationId}`, { scroll: false });
-          void loadConversations();
-          break;
+      let buffer = "";
+      const decoder = new TextDecoder();
+      for await (const chunk of res.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        // SSE frames end with a blank line; keep a partial trailing frame in the buffer.
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          let event = "message";
+          const data: string[] = [];
+          for (const line of frame.split("\n")) {
+            if (line.startsWith("event: ")) event = line.slice(7);
+            else if (line.startsWith("data: ")) data.push(line.slice(6));
+          }
+          if (!data.length) continue;
+          const payload = data.join("\n");
+          switch (event) {
+            case "token":
+              text += JSON.parse(payload) as string;
+              setStreaming(text);
+              break;
+            case "done": {
+              const { conversationId } = JSON.parse(payload) as { conversationId: string };
+              if (conversationId !== activeId) router.replace(`/chat?c=${conversationId}`, { scroll: false });
+              break;
+            }
+            case "error":
+              throw new Error(JSON.parse(payload) as string);
+          }
         }
-        text += value;
-        setStreaming(text);
       }
     } catch (e) {
-      if (!(e instanceof ApiError && e.status === 0 && abort.current?.signal.aborted)) {
-        toast.error(e instanceof ApiError ? e.message : "the answer failed");
+      if (!abort.current?.signal.aborted) {
+        toast.error(e instanceof Error ? e.message : "the answer failed");
       }
     } finally {
       setBusy(false);
       setStreaming(null);
+      setPendingQuestion(null);
       abort.current = null;
     }
-  }, [api, draft, busy, messages, activeId, router, loadConversations]);
+  }, [token, draft, busy, activeId, router]);
 
   const onDelete = useCallback(
     async (id: string) => {
-      await api!.deleteConversation(id);
-      setConversations((cs) => cs.filter((c) => c.id !== id));
+      await deleteConversation({ conversationId: id as Id<"conversations"> });
       if (id === activeId) router.replace("/chat");
     },
-    [api, activeId, router],
+    [deleteConversation, activeId, router],
   );
 
   return (
@@ -168,6 +174,12 @@ function Chat() {
             Documents
           </Link>
         </Button>
+        <Button variant="outline" asChild className="justify-start">
+          <Link href="/settings">
+            <Settings data-icon="inline-start" />
+            Settings
+          </Link>
+        </Button>
         <ConversationList conversations={conversations} activeId={activeId} onDelete={onDelete} />
         <SignOut />
       </aside>
@@ -179,19 +191,30 @@ function Chat() {
               <PanelLeftOpen />
             </Button>
           )}
-          <h2 className="truncate text-sm font-medium">{conversations.find((c) => c.id === activeId)?.title ?? "New chat"}</h2>
+          <h2 className="truncate text-sm font-medium">
+            {conversations.find((c) => c._id === activeId)?.title ?? "New chat"}
+          </h2>
         </header>
+
+        {settings?.hasKey === false && (
+          <p role="status" className="mx-auto w-full max-w-3xl px-6 pt-4 text-sm text-muted-foreground">
+            Add an AI provider key before asking questions.{" "}
+            <Link href="/settings" className="font-medium text-foreground underline-offset-4 hover:underline">
+              Open settings
+            </Link>
+          </p>
+        )}
 
         <MessageScrollerProvider autoScroll>
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport className="mx-auto w-full max-w-3xl">
             <MessageScrollerContent className="flex flex-col gap-6 px-6 pt-8">
-              {messages === null ? (
+              {messages === undefined && activeId !== null ? (
                 <p className="text-sm text-muted-foreground">Loading…</p>
-              ) : messages.length === 0 && streaming === null ? (
+              ) : shown.length === 0 && streaming === null ? (
                 <EmptyState onPick={setDraft} />
               ) : (
-                messages.map((m) => <Row key={m.id} m={m} />)
+                shown.map((m) => <Row key={m._id} m={m} />)
               )}
               {streaming !== null && (
                 <MessageGroup>

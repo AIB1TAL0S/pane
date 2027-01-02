@@ -3,7 +3,9 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { errorMessage } from "@/lib/errors";
 
+import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,54 +16,38 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Api, ApiError, type Share } from "@/lib/api/client";
+import type { GenericId as Id } from "convex/values";
+import { useMutation, useQuery } from "convex/react";
 
 /** Share-by-email dialog: lists current viewers, adds one by email, removes on click. */
-export function ShareDialog({
-  api,
-  docId,
-  onClose,
-}: {
-  api: Api;
-  docId: string;
-  onClose: () => void;
-}) {
+export function ShareDialog({ docId, onClose }: { docId: Id<"documents">; onClose: () => void }) {
+  const shares = useQuery(api.documents.listShares, { documentId: docId });
+  const share = useMutation(api.documents.share);
+  const unshare = useMutation(api.documents.unshare);
   const [email, setEmail] = useState("");
-  const [shares, setShares] = useState<Share[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  async function load() {
-    try {
-      setShares(await api.shares(docId));
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "could not load shares");
-    }
-  }
-  if (shares === null && error === null) load();
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.share(docId, email.trim());
+      await share({ documentId: docId, email: email.trim() });
       setEmail("");
-      setShares(await api.shares(docId));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "could not share");
+      setError(errorMessage(err, "could not share"));
     } finally {
       setBusy(false);
     }
   }
 
-  async function remove(userId: string) {
+  async function remove(userId: Id<"users">, label: string) {
     setBusy(true);
     try {
-      await api.unshare(docId, userId);
-      setShares((s) => s!.filter((x) => x.user_id !== userId));
+      await unshare({ documentId: docId, userId });
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "could not unshare");
+      toast.error(errorMessage(err, `could not stop sharing with ${label}`));
     } finally {
       setBusy(false);
     }
@@ -98,25 +84,28 @@ export function ShareDialog({
         )}
 
         <ul className="flex flex-col gap-1" data-testid="share-list">
-          {shares === null ? (
+          {shares === undefined ? (
             <li className="text-sm text-muted-foreground">Loading…</li>
           ) : shares.length === 0 ? (
             <li className="text-sm text-muted-foreground">Not shared with anyone yet.</li>
           ) : (
-            shares.map((s) => (
-              <li key={s.user_id} className="flex items-center gap-2 text-sm">
-                <span className="flex-1 truncate">{s.email ?? s.user_id}</span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Stop sharing with ${s.email ?? s.user_id}`}
-                  disabled={busy}
-                  onClick={() => remove(s.user_id)}
-                >
-                  <X />
-                </Button>
-              </li>
-            ))
+            shares.map((s) => {
+              const label = s.email ?? s.name ?? s.userId;
+              return (
+                <li key={s.userId} className="flex items-center gap-2 text-sm">
+                  <span className="flex-1 truncate">{label}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Stop sharing with ${label}`}
+                    disabled={busy}
+                    onClick={() => void remove(s.userId, label)}
+                  >
+                    <X />
+                  </Button>
+                </li>
+              );
+            })
           )}
         </ul>
 
@@ -129,5 +118,3 @@ export function ShareDialog({
     </Dialog>
   );
 }
-
-

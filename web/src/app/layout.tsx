@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
+import { Suspense } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
+import { AuthedApp } from "@/app/AuthedApp";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -18,7 +20,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <body className={`${geistSans.variable} ${geistMono.variable} min-h-dvh antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          {children}
+          {/* Reading the session cookie is dynamic; keep it under Suspense so the
+              static shell (landing page, /_not-found) can prerender. */}
+          <Suspense>
+            <AuthedApp>{children}</AuthedApp>
+          </Suspense>
           <Toaster position="bottom-right" richColors />
         </ThemeProvider>
       </body>

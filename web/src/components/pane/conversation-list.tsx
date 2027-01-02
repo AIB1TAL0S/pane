@@ -3,7 +3,9 @@
 import { Trash2 } from "lucide-react";
 import Link from "next/link";
 
-import type { Conversation } from "@/lib/api/client";
+import type { Doc } from "../../../convex/_generated/dataModel";
+
+type Conversation = Doc<"conversations">;
 
 export function ConversationList({
   conversations,
@@ -20,10 +22,10 @@ export function ConversationList({
         <p className="px-4 py-2 text-xs text-muted-foreground">No conversations yet.</p>
       )}
       {conversations.map((c) => (
-        <div key={c.id} className="group flex items-center gap-1 rounded-full">
+        <div key={c._id} className="group flex items-center gap-1 rounded-full">
           <Link
-            href={`/chat?c=${c.id}`}
-            aria-current={c.id === activeId ? "page" : undefined}
+            href={`/chat?c=${c._id}`}
+            aria-current={c._id === activeId ? "page" : undefined}
             className="min-w-0 flex-1 truncate rounded-full px-4 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-secondary-foreground"
           >
             {c.title}
@@ -31,7 +33,7 @@ export function ConversationList({
           <button
             type="button"
             aria-label={`Delete ${c.title}`}
-            onClick={() => onDelete(c.id)}
+            onClick={() => onDelete(c._id)}
             className="neu-icon mr-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
           >
             <Trash2 className="size-3.5" />
