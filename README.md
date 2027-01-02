@@ -12,10 +12,10 @@ Next.js 16 · Convex (functions, database, file storage) · Better Auth (Google)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/landing-dark.png">
-  <img src="docs/landing-light.png" alt="Pane landing page: headline, a mock answer with two citation chips, the three-step explanation and a 'Who sees what' section" width="100%">
+  <img src="docs/landing-light.png" alt="Pane landing page: a serif headline, a mock answer on an open page with two ledger-red citation chips and its two sources, a three-step ledger, and a 'Who sees what' table" width="100%">
 </picture>
 
-*The landing page. Dark/light follows the viewer's system theme — both variants are real screenshots, taken before the Convex migration; the public page has not changed since.*
+*The landing page. Paper and ink with a single ledger red — the colour of the citation chips, and of nothing else. Dark/light follows the viewer's system theme; both variants are real screenshots of the current build.*
 
 </div>
 
@@ -133,23 +133,42 @@ The internal functions (`internal.*`) are not callable from the browser. The HTT
 
 ## 🖼 Screens
 
-The landing page above is a real screenshot of the deployment. The sign-in screen is a **single "Continue with Google" button** on a centred card — no email or password fields, and no screenshot of it yet.
+Every screen below is a real screenshot of the current build. Signed-in pages were captured in a browser with a live session.
 
-<img src="docs/chat-wireframe.png" alt="Wireframe of the signed-in chat screen: conversation sidebar, the user's question, a streamed answer with inline citation chips, the citation list, a hover preview of the cited passage, the source viewer and the question box" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/signin-dark.png">
+  <img src="docs/signin-light.png" alt="Pane sign-in: a split page. Left, the headline and a line about citations on paper; right, a 'Sign in' heading, one 'Continue with Google' button and a note about access" width="100%">
+</picture>
 
-*The chat screen, **drawn as a wireframe from the components in `web/src`** — not a screenshot. Everything in it is taken verbatim from `app/(app)/chat/page.tsx`, `components/pane/answer.tsx` and `app/(app)/c/[id]/page.tsx`: the "Ask your documents…" box, the conversation list, inline `[n]` chips, the HoverCard passage preview and the source viewer at `/c/<doc>?chunk=<id>`.*
+*Sign-in. One button, "Continue with Google" — no email or password fields. A cancelled or expired flow shows a one-line error.*
 
-> **Two things in that image are out of date.** The footnote baked into the drawing says the hosted project no longer resolves — that was the reason no authenticated screenshot could be captured at the time, and it refers to the backend this version replaced. The drawing also shows "Sign out" in the sidebar and labels the SSE order `token → … → citations → done`; the current order is `citations` first, then tokens. The layout, routes and chip behaviour are unchanged.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/chat-dark.png">
+  <img src="docs/chat-light.png" alt="Pane chat, empty: a conversation sidebar on the left with 'New chat'; on the right a serif 'Ask your documents' heading, three numbered example questions as a ledger, and a question box at the bottom" width="100%">
+</picture>
+
+*Chat, before the first question. Once a question is sent, the thread renders as a `Q` / `A` ledger: each `[n]` in an answer becomes a ledger-red chip that hovers the cited passage and opens the source viewer at `/c/<doc>?chunk=<id>`. That state needs a saved AI key, so it is not screenshotted here — described below instead.*
 
 **Signed-in layout, in words** (from the components):
 
-- **Sign-in `/signin`** — one button, "Continue with Google". A cancelled or expired flow shows a one-line error. Signed-in visitors to `/` or `/signin` are redirected to `/chat` (`src/proxy.ts`).
-- **Chat `/chat`** — left sidebar lists conversations (new, titled by the first question, deletable) and links to Documents and Settings; main column streams the answer; each `[n]` becomes a chip; the bottom box is "Ask your documents…". With no key saved, a banner links to Settings.
-- **Documents `/documents`** — upload (`accept=".pdf,.txt,.md"`, one file at a time), then a list with a status badge (`uploading` shown as *processing* / `ready` / `error` shown as *failed*), page count, chunk count, the caller's role, and owner-only **Share** and **Delete** actions. An `error` row shows the stored reason inline.
-- **Settings `/settings`** — two cards. **Chat provider**: OpenAI / OpenRouter / Kilo Gateway / Custom, base URL, API key (password field; never echoed back — "Key saved" or "No key yet"), chat model. **Embedding provider**: OpenAI / Jina AI / Custom, base URL, its own API key, embedding model (must produce 1536-d vectors).
+- **Sign-in `/signin`** — a split page: the headline and a line about citations on the left, one "Continue with Google" button on the right. A cancelled or expired flow shows a one-line error. Signed-in visitors to `/` or `/signin` are redirected to `/chat` (`src/proxy.ts`).
+- **Chat `/chat`** — a sidebar lists conversations (new, titled by the first question, deletable) and can be collapsed; the main column shows the thread as a `Q` / `A` ledger, each row labelled by a mono letter, the answer with each `[n]` as a chip, and streams the answer with a caret while it arrives. The bottom box is "Ask about your documents". With no key saved, a note links to Settings.
+- **Documents `/documents`** — drop files on the page or pick them (`accept=".pdf,.txt,.md"`, several at once), then a ledger of rows: title, page count, chunk count, the caller's role, a status (`uploading` shown as *processing* / `ready` / `error` shown as *failed*), and owner-only **Share** and **Delete** actions. An `error` row shows the stored reason inline.
+- **Settings `/settings`** — two sections, each a two-column ledger row with its explanation on the left. **Chat provider**: OpenAI / OpenRouter / Kilo Gateway / Custom, base URL, API key (password field; never echoed back — "Key saved" or "No key yet"), chat model. **Embedding provider**: OpenAI / Jina AI / Custom, base URL, its own API key, embedding model (must produce 1536-d vectors).
 - **Share dialog** — "Only people listed here can read it. They need a Pane account with that email." Add by email; each listed viewer has a remove button. Unknown email → the mutation throws and the dialog shows the error.
-- **Source viewer `/c/[id]?chunk=<id>`** — every chunk of the document in order, grouped under "Page N" headings, with the cited chunk scrolled to the centre.
-- **Theme** — `next-themes` with `attribute="class"`, `defaultTheme="system"`; a toggle in the header.
+- **Source viewer `/c/[id]?chunk=<id>`** — every chunk of the document in order, grouped under "Page N" headings, with the cited chunk marked by a ledger-red rule and scrolled to the centre.
+- **Theme** — `next-themes` with `attribute="class"`, `defaultTheme="system"`; a toggle in the header. Light is paper (`#F7F6F2`) with ink text; dark is the inverse (`#141413`). The one accent is ledger red (`#B5301F` light / `#E0614F` dark), used only for citation chips, ledger indexes and error notes.
+
+### Design
+
+**Paper and ink, with one ledger red.** Pane is a reading tool, so its interface borrows from documents rather than dashboards: a flat paper ground, ink text, hairlines for structure and a single surface step (paper → card). Nothing is translucent, blurred or glowing; there are no gradients. Depth comes from rules — hairlines between rows, an ink-weight rule above each section.
+
+- **Type** — Instrument Serif for the two or three display headings on a page (never bold); Geist for the interface; Geist Mono for citations, page numbers and ledger indexes.
+- **The citation chip** — a small ledger-red square with a mono number. It is the only coloured element in the system and recurs wherever a source is cited: the landing hero, chat answers, source rows.
+- **Shape** — 4 px corners. Nothing is a pill. Buttons are ink on paper (primary) or a hairline outline (secondary).
+- **Tokens** — all of it is CSS variables in `src/app/globals.css` (`--paper`, `--ink`, `--ledger-red`, `--hairline` …), mapped onto the shadcn semantic variables so every primitive picks the look up without edits. Dark mode overrides the same variables.
+
+The theme and a matching component library (`CitationChip`, `Button`, `LedgerRow`, `Nav`, `AnswerPreview`) also exist as a [Subframe project](https://app.subframe.com/a6bd60db379d/canvas/292ddf70-9298-4082-8a58-e3361b5fa7c1/edit), from which the landing page was designed and then ported. That link opens the editor, so it needs a Subframe account; everything it contains is reproduced in `web/src`.
 
 ---
 
@@ -352,13 +371,12 @@ web/                            # the whole app
 │   ├── app/
 │   │   ├── page.tsx            # landing (public)
 │   │   ├── signin/page.tsx     # Google-only sign-in
-│   │   ├── settings/page.tsx   # two cards: chat provider + embedding provider, keys never echoed
+│   │   ├── settings/page.tsx   # two ledger sections: chat provider + embedding provider, keys never echoed
 │   │   ├── api/auth/[...all]/route.ts   # Better Auth `handler` from convexBetterAuthNextJs — the browser's /api/auth/* entry point, forwarded to the Convex site
 │   │   └── (app)/              # chat/, documents/, c/[id]/ (source viewer) behind the proxy
 │   ├── components/
-│   │   ├── pane/               # nav (NavTab, SignOut), conversation-list, answer (citation chips), share-dialog, theme-toggle
-│   │   ├── landing/            # hero-answer (static mock answer)
-│   │   └── ui/                 # shadcn primitives
+│   │   ├── pane/               # app-shell (one header for every signed-in page), nav (NavTab, SignOut), conversation-list, answer (citation chips), share-dialog, theme-toggle
+│   │   └── ui/                 # shadcn primitives, squared off and de-glassed
 │   └── lib/
 │       ├── auth-client.ts      # createAuthClient + convexClient plugin — used by ConvexBetterAuthProvider; authClient.convex.token() feeds the chat stream
 │       ├── auth-server.ts      # convexBetterAuthNextJs → handler (route.ts), isAuthenticated (proxy.ts), getToken (AuthedApp)
@@ -368,19 +386,20 @@ web/                            # the whole app
 └── vitest.config.mts
 docs/
 ├── design.md  plan.md          # original design + implementation plan (describe the previous architecture)
-├── landing-{light,dark}.png    # landing page screenshots
-├── chat-wireframe.svg/.png     # the signed-in chat screen, drawn
-└── request-flow.*  schema.*  rls-matrix.*  signin-*  signup-*   # previous architecture — see note
+├── landing-{light,dark}.png    # landing page, current build
+├── signin-{light,dark}.png     # sign-in, current build
+└── chat-{light,dark}.png       # chat before the first question, current build
 ```
 
-> The `docs/` images from the previous version are still in the repository. They show the FastAPI + Supabase request flow, schema and policies, and the email/password sign-in and sign-up pages. They are kept only so the `supabase-version` branch's README keeps rendering; this README does not use them.
+> The previous version's images (the FastAPI + Supabase request flow, schema and policies, and the email/password sign-in and sign-up pages) live on the `supabase-version` branch with its README. They are not on `main`.
 
 ### Images
 
 | File | How it was made |
 |---|---|
-| `landing-{light,dark}.png` | `agent-browser` screenshots of the live landing page at 1440 px with `set media light` / `dark` (the app follows the system theme via `next-themes`) |
-| `chat-wireframe.png` | Hand-written SVG from the components, rasterised with `rsvg-convert -w 1600 docs/chat-wireframe.svg -o docs/chat-wireframe.png` |
+| `landing-{light,dark}.png` | `agent-browser` full-page screenshots of the current build at 1440 px, signed out, with the `dark` class toggled on `<html>` (the app follows the system theme via `next-themes`) |
+| `signin-{light,dark}.png` | Same, at `/signin`, signed out |
+| `chat-{light,dark}.png` | Same, at `/chat`, in a browser with a live session; the empty state, since asking a question needs a saved AI key |
 
 ---
 
